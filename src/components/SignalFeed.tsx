@@ -25,6 +25,7 @@ export function SignalFeed() {
     const playing = useSimulationStore(state => state.isPlaying);
     const focus = useSimulationStore(state => state.setFocusedIncidentId);
     const focused = useSimulationStore(state => state.focusedIncidentId);
+    const spotlight = useSimulationStore(state => state.spotlightId);
     const [filter, setFilter] = useState<FeedFilter>("All");
     const [source, setSource] = useState<Incident | null>(null);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -35,9 +36,11 @@ export function SignalFeed() {
         (filter === "Urgent" && incident.priority === "CRITICAL") ||
         (filter === "In Queue" && incident.status === "PENDING")).toReversed();
     const reviewing = visible.filter(isReviewing);
+    const active = reviewing.find(incident => incident.id === spotlight) ?? reviewing[0];
+    const otherReviews = reviewing.filter(incident => incident.id !== active?.id);
     const incoming = visible.filter(incident => !isReviewing(incident));
 
-    function renderIncident(incident: Incident) {
+    function renderIncident(incident: Incident, compact = false) {
         const title = incidentTitle(incident.id, incident.category);
         const priority = incident.priority && priorityLabels[incident.priority];
         const verification = verificationLabel(incident.verification_status);
@@ -46,7 +49,7 @@ export function SignalFeed() {
         const location = incident.extracted_address || incident.location.address;
         const teams = dispatchedTeams(incident.assigned_assets);
         return (
-            <article key={incident.id} className={cn("panel space-y-2.5 p-3.5", isReviewing(incident) && "border-blue-200", incident.id === focused && "border-brand ring-1 ring-brand")}>
+            <article key={incident.id} className={cn("panel space-y-2 p-3", compact && "p-2.5", isReviewing(incident) && "border-blue-200", incident.id === focused && "border-brand ring-1 ring-brand")}>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {priority && <span className={cn("pill", priority.tone)}>{priority.label}</span>}
                     {incident.auth_status === "PENDING" ? <span className="pill bg-amber-50 text-amber-900">Approval needed</span> :
@@ -57,10 +60,15 @@ export function SignalFeed() {
                     <time dateTime={incident.timestamp} className="ml-auto text-xs text-slate-500 tabular-nums">{timeLabel(incident.timestamp)}</time>
                 </div>
                 <h3 className="text-sm leading-snug font-extrabold text-slate-900">{title}</h3>
-                <p className="line-clamp-2 text-[13px] leading-relaxed text-slate-600">{signalSummary(incident)}</p>
+                {!compact && <p className="line-clamp-2 text-[13px] leading-relaxed text-slate-600">{signalSummary(incident)}</p>}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-outline pt-2.5">
                     {hasMapLocation(incident) && !incident.manual_trace_required && (
-                        <button type="button" aria-pressed={incident.id === focused} className="ui-link inline-flex items-center gap-1.5" onClick={() => { focus(incident.id); document.getElementById("incident-map")?.scrollIntoView({ block: "nearest" }); }}>
+                        <button type="button" aria-pressed={incident.id === focused} className="ui-link inline-flex items-center gap-1.5" onClick={() => {
+                            focus(incident.id);
+                            if (!window.matchMedia("(min-width: 64rem)").matches) {
+                                document.getElementById("incident-map")?.scrollIntoView({ block: "nearest" });
+                            }
+                        }}>
                             <MapPin className="size-3.5" /> Show on Map
                         </button>
                     )}
@@ -94,12 +102,12 @@ export function SignalFeed() {
 
     return (
         <>
-            <div className="shrink-0 border-b border-outline bg-white/70 px-4 pt-4 pb-3 lg:px-5">
+            <div className="shrink-0 border-b border-outline bg-white/70 px-4 pt-3 pb-2.5 lg:px-4">
                 <div className="flex items-center justify-between gap-2">
                     <h2 className="text-base font-extrabold tracking-tight">Emergency Feed</h2>
                     <span className="pill bg-emerald-50 text-emerald-800"><span className="size-1.5 rounded-full bg-emerald-600" /> Live</span>
                 </div>
-                <div aria-label="Filter emergency feed" className="mt-3 flex flex-wrap gap-1.5">
+                <div aria-label="Filter emergency feed" className="mt-2 flex flex-wrap gap-1.5">
                     {([["All", incidents.length], ["Urgent", urgentCount], ["In Queue", queuedCount]] as const).map(([label, count]) => (
                         <button type="button" key={label} aria-pressed={filter === label} onClick={() => setFilter(label)} className={cn(
                             "rounded-full border px-2.5 py-1.5 text-xs font-bold transition-colors",
@@ -108,7 +116,13 @@ export function SignalFeed() {
                     ))}
                 </div>
             </div>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 lg:px-5">
+            {active && (
+                <section aria-label="Active review" tabIndex={0} className="max-h-40 shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-b border-outline px-4 py-2.5">
+                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-600"><Activity className="size-3.5 text-blue-700" /> Reviewing Now</h3>
+                    {renderIncident(active, true)}
+                </section>
+            )}
+            <div role="region" aria-label="Incident reports" tabIndex={0} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3">
                 {!visible.length && (
                     <div className="panel flex min-h-44 flex-col items-center justify-center px-5 py-6 text-center">
                         <span className="mb-3 grid size-10 place-items-center rounded-xl bg-teal-50 text-brand"><Radio className="size-5" /></span>
@@ -118,8 +132,8 @@ export function SignalFeed() {
                         </p>
                     </div>
                 )}
-                {reviewing.length > 0 && <section className="space-y-2.5"><h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-600"><Activity className="size-3.5 text-blue-700" /> Reviewing Now</h3>{reviewing.map(renderIncident)}</section>}
-                {incoming.length > 0 && <section className="space-y-2.5"><h3 className="text-xs font-bold text-slate-600">Incoming Reports</h3>{incoming.map(renderIncident)}</section>}
+                {otherReviews.length > 0 && <section className="space-y-2"><h3 className="text-xs font-bold text-slate-600">Other Reviews</h3>{otherReviews.map(incident => renderIncident(incident))}</section>}
+                {incoming.length > 0 && <section className="space-y-2.5"><h3 className="text-xs font-bold text-slate-600">Incoming Reports</h3>{incoming.map(incident => renderIncident(incident))}</section>}
             </div>
             <dialog ref={dialog} onClose={() => setSource(null)} aria-labelledby="source-title" className="media-dialog panel fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-xl overflow-auto text-slate-900">
                 {source && (

@@ -67,7 +67,7 @@ function ApprovalBanner({ incident }: { incident: Incident }) {
     }
 
     return (
-        <div className="panel pointer-events-auto flex flex-wrap items-center gap-3 border-amber-200 bg-amber-50 p-3 sm:p-3.5" role="region" aria-label="Protocol Zero approval">
+        <div className="panel pointer-events-auto flex flex-wrap items-center gap-2.5 border-amber-200 bg-amber-50 p-2.5" role="region" aria-label="Protocol Zero approval">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800"><ShieldAlert className="size-5" /></span>
             <div className="min-w-[8rem] flex-1">
                 <h2 className="text-sm font-extrabold">Approval Needed{team ? ` · ${team}` : ""}</h2>
@@ -142,13 +142,13 @@ function InteractiveMap({ incidents, selected, target, onSelect, onReady, onFail
     }
 
     return (
-        <div className="h-full w-full min-h-[420px] bg-white">
+        <div className="h-full w-full min-h-[420px] bg-white lg:min-h-0">
             {status === APILoadingStatus.LOADED && (
                 <Map defaultCenter={scenarioCenter} defaultZoom={11} defaultTilt={0} mapId={process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID}
                     colorScheme="LIGHT" backgroundColor="#ffffff" renderingType="VECTOR" gestureHandling="cooperative"
                     disableDefaultUI zoomControl onClick={() => onSelect(null)}
                     onTilesLoaded={event => { tilesLoaded.current = true; checkReadiness(event); }}
-                    onMapCapabilitiesChanged={checkReadiness} className="h-full w-full min-h-[420px]">
+                    onMapCapabilitiesChanged={checkReadiness} className="h-full w-full min-h-[420px] lg:min-h-0">
                     <CameraFocus target={target} />
                     {incidents.map(incident => {
                         const Icon = incident.type === "AUDIO" ? AudioLines : incident.type === "VIDEO" ? Video : incident.requires_human_auth ? ShieldAlert : FileText;
@@ -250,8 +250,8 @@ export function TacticalMap() {
     const activeAlerts = incidents.filter(incident => incident.status !== "RESOLVED").length;
 
     return (
-        <div className="relative isolate flex w-full flex-1 flex-col overflow-hidden bg-white">
-            <div ref={panel} className="relative w-full min-h-[420px] flex-1 bg-white">
+        <div className="relative isolate flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-white">
+            <div ref={panel} className="relative w-full min-h-[420px] flex-1 bg-white lg:min-h-0">
                 {apiKey && mapId && watchingFailures && phase !== "failed" && (
                     <div ref={mapFrame} inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0", phase !== "ready" && "pointer-events-none [clip-path:inset(100%)]")}>
                         <MapBoundary key={attempt} onFailure={failAttempt}>
@@ -273,7 +273,7 @@ export function TacticalMap() {
                     </a>
                 )}
             </div>
-            {pending && <div className="relative shrink-0 border-t border-outline bg-white px-3 py-2.5 sm:px-5"><ApprovalBanner incident={pending} /></div>}
+            {pending && <div className="relative shrink-0 border-t border-outline bg-white px-3 py-2 sm:px-4"><ApprovalBanner incident={pending} /></div>}
         </div>
     );
 }

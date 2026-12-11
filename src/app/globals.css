@@ -31,6 +31,13 @@
   .pill { @apply inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold; }
 }
 
+@media screen and (min-width: 64rem) {
+  html:has(#command-dashboard), body:has(#command-dashboard) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
 .gm-style { background: #ffffff; font-family: var(--font-inter), sans-serif; }
 .gm-style .gm-style-iw-c { border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 8px 28px rgb(15 23 42 / 0.14); }
 
