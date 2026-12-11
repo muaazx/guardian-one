@@ -55,7 +55,7 @@ export function TacticalSectorBoard({ incidents, selected, onSelect, onRetry, lo
     const verification = verificationLabel(selected?.verification_status);
 
     return (
-        <div aria-labelledby="sector-board-title" className="absolute inset-0 overflow-y-auto overscroll-contain bg-background px-3 py-4 sm:px-5">
+        <div aria-labelledby="sector-board-title" className="absolute inset-x-0 top-14 bottom-0 overflow-y-auto overscroll-contain bg-white px-3 pt-2 pb-4 sm:px-5">
             <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-3">
                 <header className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -66,8 +66,8 @@ export function TacticalSectorBoard({ incidents, selected, onSelect, onRetry, lo
                     </div>
                     {configured && !loading && <button type="button" className="ui-button min-h-8 px-2.5 py-1 text-xs" onClick={onRetry} title={freshTab ? "Open a fresh map session in a new tab" : undefined}><RefreshCw className="size-3.5" /> Retry Map</button>}
                 </header>
-                <div aria-label="Incident coordinate grid" className="panel relative isolate min-h-40 flex-1 overflow-hidden bg-[#eaf5f2] [background-image:linear-gradient(#c6dfda_1px,transparent_1px),linear-gradient(90deg,#c6dfda_1px,transparent_1px)] [background-size:36px_36px] sm:min-h-52">
-                    <span className="absolute top-2 left-2 rounded bg-white/90 px-2 py-1 text-[11px] font-bold text-slate-600">Coordinate grid · North ↑</span>
+                <div aria-label="Incident coordinate grid" className="panel relative isolate min-h-40 flex-1 overflow-hidden bg-[#f6fbf9] [background-image:linear-gradient(#d7e9e4_1px,transparent_1px),linear-gradient(90deg,#d7e9e4_1px,transparent_1px)] [background-size:36px_36px] sm:min-h-52">
+                    <span className="absolute top-2 left-2 rounded bg-white px-2 py-1 text-[11px] font-bold text-slate-600">Coordinate grid · North ↑</span>
                     {groups.length === 0 && <p className="absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-sm font-semibold text-slate-700">Located incidents will appear here.</p>}
                     {groups.map(group => {
                         const index = group.findIndex(pin => pin.incident.id === selected?.id);

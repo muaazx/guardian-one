@@ -99,8 +99,7 @@ class MapBoundary extends Component<{ children: ReactNode; onFailure: () => void
     }
 }
 
-function InteractiveMap({ mapId, incidents, selected, target, onSelect, onReady, onFailure, onAuthorizationFailure }: {
-    mapId: string;
+function InteractiveMap({ incidents, selected, target, onSelect, onReady, onFailure, onAuthorizationFailure }: {
     incidents: Incident[];
     selected?: Incident;
     target?: Incident;
@@ -125,14 +124,15 @@ function InteractiveMap({ mapId, incidents, selected, target, onSelect, onReady,
         const node = host.current;
         if (!node) return;
         // Some billing errors render an SDK notice without calling gm_authFailure.
-        function checkNotice() {
-            const notices = node!.querySelectorAll(googleErrorSelector);
-            if (Array.from(notices).some(notice => {
+        const checkNotice = () => {
+            const notices = node.querySelectorAll(googleErrorSelector);
+            const mapText = node.querySelector(".gm-style")?.textContent ?? "";
+            if (googleErrorText.test(mapText) || Array.from(notices).some(notice => {
                 const dialog = notice.closest("[role='dialog'], [role='alertdialog']") ?? notice.parentElement;
                 return notice.matches(".gm-err-container, .gm-err-message, .gm-err-content") ||
                     googleErrorText.test(dialog?.textContent ?? notice.textContent ?? "");
             })) onAuthorizationFailure();
-        }
+        };
         const observer = new MutationObserver(checkNotice);
         observer.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "role"] });
         checkNotice();
@@ -161,13 +161,13 @@ function InteractiveMap({ mapId, incidents, selected, target, onSelect, onReady,
     }
 
     return (
-        <div ref={host} className="h-full w-full">
+        <div ref={host} className="h-full w-full min-h-[420px] bg-white">
             {status === APILoadingStatus.LOADED && (
-                <Map defaultCenter={scenarioCenter} defaultZoom={11} defaultTilt={0} mapId={mapId}
-                    colorScheme="LIGHT" renderingType="VECTOR" gestureHandling="cooperative"
+                <Map defaultCenter={scenarioCenter} defaultZoom={11} defaultTilt={0} mapId={process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID}
+                    colorScheme="LIGHT" backgroundColor="#ffffff" renderingType="VECTOR" gestureHandling="cooperative"
                     disableDefaultUI zoomControl onClick={() => onSelect(null)}
                     onTilesLoaded={event => { tilesLoaded.current = true; checkReadiness(event); }}
-                    onMapCapabilitiesChanged={checkReadiness} className="h-full w-full">
+                    onMapCapabilitiesChanged={checkReadiness} className="h-full w-full min-h-[420px]">
                     <CameraFocus target={target} />
                     {incidents.map(incident => {
                         const Icon = incident.type === "AUDIO" ? AudioLines : incident.type === "VIDEO" ? Video : incident.requires_human_auth ? ShieldAlert : FileText;
@@ -254,31 +254,30 @@ export function TacticalMap() {
     const activeAlerts = incidents.filter(incident => incident.status !== "RESOLVED").length;
 
     return (
-        <div className="absolute inset-0 isolate flex flex-col overflow-hidden bg-background">
-            <div className="relative min-h-0 flex-1">
+        <div className="relative isolate flex w-full flex-1 flex-col overflow-hidden bg-white">
+            <div className="relative w-full min-h-[420px] flex-1 bg-white">
                 {apiKey && mapId && phase !== "failed" && (
-                    <div inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0", phase !== "ready" && "pointer-events-none opacity-0")}>
+                    <div inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0", phase !== "ready" && "pointer-events-none [clip-path:inset(100%)]")}>
                         <MapBoundary key={attempt} onFailure={fail}>
                             <APIProvider apiKey={apiKey} language="en" onError={fail}>
-                                <InteractiveMap mapId={mapId} incidents={visible} selected={selectedPin} target={cameraTarget} onSelect={focus} onReady={ready} onFailure={fail} onAuthorizationFailure={failAuthorization} />
+                                <InteractiveMap incidents={visible} selected={selectedPin} target={cameraTarget} onSelect={focus} onReady={ready} onFailure={fail} onAuthorizationFailure={failAuthorization} />
                             </APIProvider>
                         </MapBoundary>
                     </div>
                 )}
-                {phase !== "ready" ? (
+                {phase !== "ready" && (
                     <TacticalSectorBoard incidents={incidents} selected={selected} onSelect={focus} onRetry={retry} loading={phase === "loading"} configured={!!(apiKey && mapId)} freshTab={authorizationFailed && hasActiveExercise} />
-                ) : (
-                    <>
-                        <div className="panel pointer-events-none absolute top-4 left-4 flex items-center gap-2 rounded-full px-3 py-2 text-xs font-bold text-slate-700">
-                            <Activity className="size-4 text-brand" /> <span className="tabular-nums">{activeAlerts} {activeAlerts === 1 ? "Active Alert" : "Active Alerts"}</span>
-                        </div>
-                        {mapsUrl && <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ui-button absolute top-4 right-3 max-w-[50%] text-xs text-blue-700 shadow-panel">
-                            <ArrowUpRight className="size-3.5 shrink-0" /> Open in Google Maps
-                        </a>}
-                    </>
+                )}
+                <div className="pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 shadow-sm">
+                    <Activity aria-hidden="true" className="size-4 text-teal-700" /> <span className="tabular-nums">{activeAlerts} {activeAlerts === 1 ? "Active Alert" : "Active Alerts"}</span>
+                </div>
+                {phase === "ready" && mapsUrl && (
+                    <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ui-button absolute top-4 right-3 z-10 max-w-[50%] text-xs text-blue-700 shadow-sm">
+                        <ArrowUpRight className="size-3.5 shrink-0" /> Open in Google Maps
+                    </a>
                 )}
             </div>
-            {pending && <div className="relative shrink-0 border-t border-outline bg-white/80 px-3 py-2.5 sm:px-5"><ApprovalBanner incident={pending} /></div>}
+            {pending && <div className="relative shrink-0 border-t border-outline bg-white px-3 py-2.5 sm:px-5"><ApprovalBanner incident={pending} /></div>}
         </div>
     );
 }
