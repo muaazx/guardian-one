@@ -64,7 +64,7 @@ export function TacticalSectorBoard({ incidents, selected, onSelect, onRetry, lo
                             {loading ? "Connecting to Google Maps…" : configured ? "Showing incident positions while the interactive map is unavailable." : "Showing incident positions. Interactive Maps is not configured."}
                         </p>
                     </div>
-                    {configured && !loading && <button type="button" className="ui-button min-h-8 px-2.5 py-1 text-xs" onClick={onRetry} title={freshTab ? "Open a fresh map session in a new tab" : undefined}><RefreshCw className="size-3.5" /> Retry Map</button>}
+                    {configured && !loading && <button type="button" className="ui-button min-h-8 px-2.5 py-1 text-xs" onClick={onRetry} title={freshTab ? "Open a fresh map session in a new tab" : undefined}><RefreshCw className="size-3.5" /> Retry Embedded Map</button>}
                 </header>
                 <div aria-label="Incident coordinate grid" className="panel relative isolate min-h-40 flex-1 overflow-hidden bg-[#f6fbf9] [background-image:linear-gradient(#d7e9e4_1px,transparent_1px),linear-gradient(90deg,#d7e9e4_1px,transparent_1px)] [background-size:36px_36px] sm:min-h-52">
                     <span className="absolute top-2 left-2 rounded bg-white px-2 py-1 text-[11px] font-bold text-slate-600">Coordinate grid · North ↑</span>

@@ -33,7 +33,7 @@ Apply [the MVP migration](supabase/migrations/001_mvp_init.sql) and then [the Ge
 
 In Supabase Authentication, disable **Allow new users to sign up**. Command creates confirmed email/password operator accounts in the Supabase Users dashboard. Use a dedicated demo database and synthetic data. Drive the exercise from one command dashboard and sign in on each responder device.
 
-Without a Gemini key the app uses manual triage and an offline report for the seeded exercise. The Tactical Sector Board keeps locations and approvals available if the embedded Google Map is unavailable. **Retry Map** checks the interactive map again. If Google cached an authorization failure during a live exercise, retry opens a fresh map session in a new tab.
+Without a Gemini key the app uses manual triage and an offline report for the seeded exercise. The Tactical Sector Board keeps locations and approvals available if the embedded Google Map is unavailable. **Retry Embedded Map** checks the interactive map again. If Google cached an authorization failure during a live exercise, retry opens a fresh map session in a new tab.
 
 ## AI and map setup
 

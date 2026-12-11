@@ -7,14 +7,13 @@ import { dispatchedTeams, hasMapLocation, incidentMapsUrl, incidentTitle, priori
 import { useSimulationStore } from "@/lib/store";
 import { requestOperation } from "@/lib/coordinate-request";
 import { settleDemoWrites } from "@/lib/demo-sync";
+import { watchGoogleMapsFailures } from "@/lib/google-maps-failures";
 import { cn } from "@/lib/utils";
 import type { Incident } from "@/lib/types";
 import { pinColors, TacticalSectorBoard } from "./TacticalSectorBoard";
 
 const scenarioCenter = { lat: 40.7128, lng: -74.006 };
 const mapTimeout = 9_000;
-const googleErrorSelector = ".gm-err-container, .gm-err-message, .gm-err-content, [role='alertdialog'], [role='dialog'], .dismissButton";
-const googleErrorText = /BillingNotEnabledMapError|Do you own this website\?|This page can.t load Google Maps correctly|For development purposes only/i;
 type MapPhase = "loading" | "ready" | "failed";
 
 function CameraFocus({ target }: { target?: Incident }) {
@@ -109,38 +108,20 @@ function InteractiveMap({ incidents, selected, target, onSelect, onReady, onFail
     onAuthorizationFailure: () => void;
 }) {
     const status = useApiLoadingStatus();
-    const host = useRef<HTMLDivElement>(null);
     const readyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const tilesLoaded = useRef(false);
     const hasSeenReady = useRef(false);
 
     useEffect(() => {
-        // The provider reports the SDK's window.gm_authFailure callback here.
-        if (status === APILoadingStatus.AUTH_FAILURE) onAuthorizationFailure();
-        else if (status === APILoadingStatus.FAILED) onFailure();
-    }, [status, onFailure, onAuthorizationFailure]);
+        // A remounted loader starts with its last status. A fresh script failure arrives via onError.
+        if (status === APILoadingStatus.AUTH_FAILURE && typeof window.google?.maps?.Map === "function") {
+            onAuthorizationFailure();
+        }
+    }, [status, onAuthorizationFailure]);
 
-    useEffect(() => {
-        const node = host.current;
-        if (!node) return;
-        // Some billing errors render an SDK notice without calling gm_authFailure.
-        const checkNotice = () => {
-            const notices = node.querySelectorAll(googleErrorSelector);
-            const mapText = node.querySelector(".gm-style")?.textContent ?? "";
-            if (googleErrorText.test(mapText) || Array.from(notices).some(notice => {
-                const dialog = notice.closest("[role='dialog'], [role='alertdialog']") ?? notice.parentElement;
-                return notice.matches(".gm-err-container, .gm-err-message, .gm-err-content") ||
-                    googleErrorText.test(dialog?.textContent ?? notice.textContent ?? "");
-            })) onAuthorizationFailure();
-        };
-        const observer = new MutationObserver(checkNotice);
-        observer.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "role"] });
-        checkNotice();
-        return () => {
-            observer.disconnect();
-            if (readyTimer.current !== null) clearTimeout(readyTimer.current);
-        };
-    }, [onAuthorizationFailure]);
+    useEffect(() => () => {
+        if (readyTimer.current !== null) clearTimeout(readyTimer.current);
+    }, []);
 
     function checkReadiness({ map }: MapEvent) {
         if (!tilesLoaded.current) return;
@@ -161,7 +142,7 @@ function InteractiveMap({ incidents, selected, target, onSelect, onReady, onFail
     }
 
     return (
-        <div ref={host} className="h-full w-full min-h-[420px] bg-white">
+        <div className="h-full w-full min-h-[420px] bg-white">
             {status === APILoadingStatus.LOADED && (
                 <Map defaultCenter={scenarioCenter} defaultZoom={11} defaultTilt={0} mapId={process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID}
                     colorScheme="LIGHT" backgroundColor="#ffffff" renderingType="VECTOR" gestureHandling="cooperative"
@@ -219,17 +200,32 @@ export function TacticalMap() {
     const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
     const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
     const [attempt, setAttempt] = useState(0);
+    const latestAttempt = useRef(0);
     const [phase, setPhase] = useState<MapPhase>(apiKey && mapId ? "loading" : "failed");
     const [authorizationFailed, setAuthorizationFailed] = useState(false);
-    const fail = useCallback(() => setPhase("failed"), []);
+    const [watchingFailures, setWatchingFailures] = useState(false);
+    const panel = useRef<HTMLDivElement>(null);
+    const mapFrame = useRef<HTMLDivElement>(null);
+    const fail = useCallback(() => {
+        if (mapFrame.current) mapFrame.current.hidden = true;
+        setPhase("failed");
+    }, []);
+    const failAttempt = useCallback(() => { if (latestAttempt.current === attempt) fail(); }, [attempt, fail]);
     const failAuthorization = useCallback(() => { setAuthorizationFailed(true); fail(); }, [fail]);
     const ready = useCallback(() => setPhase(previous => previous === "loading" ? "ready" : previous), []);
 
     useEffect(() => {
-        if (phase !== "loading") return;
+        if (!apiKey || !mapId) return;
+        const stop = watchGoogleMapsFailures(panel.current, failAuthorization, fail);
+        setWatchingFailures(true);
+        return stop;
+    }, [apiKey, mapId, failAuthorization, fail]);
+
+    useEffect(() => {
+        if (!watchingFailures || phase !== "loading") return;
         const timer = setTimeout(fail, mapTimeout);
         return () => clearTimeout(timer);
-    }, [attempt, phase, fail]);
+    }, [attempt, phase, fail, watchingFailures]);
 
     function retry() {
         if (authorizationFailed && typeof window.google?.maps?.Map === "function") {
@@ -241,7 +237,7 @@ export function TacticalMap() {
         retryUnloadedSdk();
         setAuthorizationFailed(false);
         setPhase("loading");
-        setAttempt(value => value + 1);
+        setAttempt(++latestAttempt.current);
     }
 
     const visible = incidents.filter(incident => hasMapLocation(incident) && !incident.manual_trace_required && (incident.status !== "PENDING" || incident.id === focused));
@@ -255,11 +251,11 @@ export function TacticalMap() {
 
     return (
         <div className="relative isolate flex w-full flex-1 flex-col overflow-hidden bg-white">
-            <div className="relative w-full min-h-[420px] flex-1 bg-white">
-                {apiKey && mapId && phase !== "failed" && (
-                    <div inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0", phase !== "ready" && "pointer-events-none [clip-path:inset(100%)]")}>
-                        <MapBoundary key={attempt} onFailure={fail}>
-                            <APIProvider apiKey={apiKey} language="en" onError={fail}>
+            <div ref={panel} className="relative w-full min-h-[420px] flex-1 bg-white">
+                {apiKey && mapId && watchingFailures && phase !== "failed" && (
+                    <div ref={mapFrame} inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0", phase !== "ready" && "pointer-events-none [clip-path:inset(100%)]")}>
+                        <MapBoundary key={attempt} onFailure={failAttempt}>
+                            <APIProvider apiKey={apiKey} language="en" onError={failAttempt}>
                                 <InteractiveMap incidents={visible} selected={selectedPin} target={cameraTarget} onSelect={focus} onReady={ready} onFailure={fail} onAuthorizationFailure={failAuthorization} />
                             </APIProvider>
                         </MapBoundary>
