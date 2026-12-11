@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000 and sign in with an operator account. Choose **Initialize** to play the seeded exercise. The final incident prompts a Protocol Zero decision. Choose **Generate Mission Report** after the exercise, then use the report's PDF export. **Reset Demo** clears the shared simulation.
+Open http://localhost:3000 and sign in with an operator account. Choose **Start Simulation** to play the seeded exercise. The final incident prompts a Protocol Zero decision. When the countdown expires, dispatch stays on hold until an operator decides. Choose **View Report** after the exercise, then use the report's PDF export. **Reset Demo** clears the shared simulation.
 
 ### Configure the demo
 
@@ -33,7 +33,7 @@ Apply [the MVP migration](supabase/migrations/001_mvp_init.sql) and then [the Ge
 
 In Supabase Authentication, disable **Allow new users to sign up**. Command creates confirmed email/password operator accounts in the Supabase Users dashboard. Use a dedicated demo database and synthetic data. Drive the exercise from one command dashboard and sign in on each responder device.
 
-Without a Gemini key the app uses manual triage and an offline report for the seeded exercise. The tactical map displays a setup message until both Maps values are set.
+Without a Gemini key the app uses manual triage and an offline report for the seeded exercise. The Tactical Sector Board keeps locations and approvals available if the embedded Google Map is unavailable. **Retry Map** checks the interactive map again. If Google cached an authorization failure during a live exercise, retry opens a fresh map session in a new tab.
 
 ## AI and map setup
 

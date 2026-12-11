@@ -14,14 +14,24 @@ export function ReasoningLog() {
     const activeModel = useSimulationStore(state => state.activeModel);
     const voiceProcessing = useSimulationStore(state => state.isVoiceProcessing);
 
-    const incident = incidents.find(item => item.id === spotlight) ??
-        incidents.find(item => item.id === focused) ??
+    const incident = incidents.find(item => item.id === focused) ??
+        incidents.find(item => item.id === spotlight) ??
         incidents.find(item => item.auth_status === "PENDING") ??
         incidents.findLast(item => item.status !== "PENDING");
     const reviewing = incident?.status === "ANALYZING";
     const model = (reviewing ? activeModel : incident?.model_id)?.replace(/^gemini-/, "Gemini ").replace(/-(?=[a-z])/g, " ");
     const verification = verificationLabel(incident?.verification_status);
-    const activity = incidents.toReversed().slice(0, 8);
+    const activity = incidents.map(item => {
+        const timestamp = item.backup_requested_at || item.acknowledged_at || item.timestamp;
+        const label = item.backup_requested ? "Backup requested"
+            : item.responder_status === "EN_ROUTE" ? "Team en route"
+            : item.auth_status === "APPROVED" ? "Dispatch approved"
+            : item.auth_status === "DENIED" ? "Dispatch declined"
+            : item.auth_status === "PENDING" ? "Awaiting approval"
+            : item.status === "ANALYZING" ? "Reviewing"
+            : item.status === "PENDING" ? "Report received" : "Review complete";
+        return { item, timestamp, label };
+    }).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).slice(0, 8);
 
     return (
         <>
@@ -39,7 +49,7 @@ export function ReasoningLog() {
                                 <p className="mb-2 text-sm font-bold">{incidentTitle(incident.id, incident.category)}</p>
                                 {(incident.transcript_context || voiceProcessing) && <p className="mb-2 rounded-lg bg-teal-50 p-2 text-xs text-teal-900">{incident.transcript_context ?? "Applying your voice command…"}</p>}
                                 {reviewing ? (
-                                    <p aria-live="polite" className="text-[13px] leading-relaxed whitespace-pre-line text-slate-700">{stream || "Reviewing this report and checking available evidence…"}</p>
+                                    <p aria-live="polite" className="text-[13px] leading-relaxed whitespace-pre-line text-slate-700">{(incident.id === spotlight && stream) || "Reviewing this report and checking available evidence…"}</p>
                                 ) : incident.display_reasoning?.length ? (
                                     <ul className="space-y-3">{incident.display_reasoning.map((item, index) => (
                                         <li key={index} className="flex gap-2.5 text-[13px] leading-relaxed text-slate-700"><span aria-hidden="true" className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-teal-50 text-[10px] font-bold text-brand">{index + 1}</span>{item}</li>
@@ -54,12 +64,12 @@ export function ReasoningLog() {
                     <h3 id="recent-activity" className="text-sm font-extrabold">Recent Activity</h3>
                     <div className="panel divide-y divide-outline px-3">
                         {!activity.length && <p className="flex items-center gap-2 py-3 text-[13px] text-slate-600"><Clock3 className="size-4 text-slate-500" /> No activity yet.</p>}
-                        {activity.map(item => (
+                        {activity.map(({ item, timestamp, label }) => (
                             <div key={item.id} className="flex gap-2.5 py-3">
                                 <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-700"><Activity className="size-3.5" /></span>
                                 <div className="min-w-0 text-xs leading-relaxed">
                                     <p className="font-semibold text-slate-800">{incidentTitle(item.id, item.category)}</p>
-                                    <p className="text-slate-600">{timeLabel(item.timestamp)} · {item.auth_status === "APPROVED" ? "Dispatch approved" : item.auth_status === "DENIED" ? "Dispatch declined" : item.auth_status === "PENDING" ? "Awaiting approval" : item.status === "ANALYZING" ? "Reviewing" : item.status === "PENDING" ? "Report received" : "Review complete"}</p>
+                                    <p className="text-slate-600">{timeLabel(timestamp)} · {label}</p>
                                 </div>
                             </div>
                         ))}

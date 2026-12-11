@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Mic } from "lucide-react";
 import { useSimulationStore } from "@/lib/store";
 import { requestOperation } from "@/lib/coordinate-request";
+import { settleDemoWrites } from "@/lib/demo-sync";
 import { cn } from "@/lib/utils";
 import { type Incident } from "@/lib/types";
 
@@ -188,7 +189,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
 
     const processCommand = async (textInput?: string, audioBlob?: Blob) => {
         // Generate ID / Context
-        const commandId = `CMD-${Math.floor(Math.random() * 1000)}`;
+        const commandId = `CMD-${crypto.randomUUID()}`;
         const targetId = incidentContext ? incidentContext.id : commandId;
 
         // =======================================================================
@@ -197,7 +198,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
         if (incidentContext) {
             const currentState = useSimulationStore.getState().incidents.find(i => i.id === incidentContext.id);
 
-            if (currentState?.status === "ANALYZING") {
+            if (textInput && currentState?.status === "ANALYZING" && useSimulationStore.getState().spotlightId === targetId) {
                 // EVENT IS CURRENTLY BEING PROCESSED BY HOOK
                 // 1. Inject Transcript (Cumulative)
                 const previousContext = currentState.transcript_context || "";
@@ -274,7 +275,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
             const baseIncident = incidentContext || {};
 
             // Handle Audio Blob to Base64 if needed
-            let finalRawInput = "data:audio/webm;base64,MOCK_AUDIO";
+            let finalRawInput = textInput || "";
             if (audioBlob) {
                 finalRawInput = await new Promise<string>((resolve) => {
                     const reader = new FileReader();
@@ -295,9 +296,13 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
                 transcript_context: textInput || "Audio Command - Pending Transcription" // <-- NEW
             };
 
+            await settleDemoWrites();
+            if (!useSimulationStore.getState().incidents.some(incident => incident.id === targetId)) return;
             const processed = await requestOperation<Incident>("override", {
                 incident: { ...payloadIncident, skip_search_grounding: useSimulationStore.getState().skipSearchGrounding },
             });
+
+            if (!useSimulationStore.getState().incidents.some(incident => incident.id === targetId)) return;
 
             // CRITICAL FIX: Get FRESH incident data from store, NOT stale incidentContext prop
             // This prevents race conditions where the simulation hook updated the incident in the meantime
@@ -350,7 +355,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
             showNotification("Voice Command Executed", "success");
 
         } catch (e: any) {
-            console.error("Command processing failed:", e);
+            if (!useSimulationStore.getState().incidents.some(incident => incident.id === targetId)) return;
             addLog(`[${time}s] [COMMANDER] Override Failed: ${e.message}`);
             updateIncident(targetId, {
                 status: "RESOLVED",

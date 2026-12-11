@@ -1,7 +1,6 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useSimulationStore } from "@/lib/store";
 import simulationData from "@/seed/seed_data.json";
-import { requestOperation } from "@/lib/coordinate-request";
 import { type Incident } from "@/lib/types";
 
 // Worker Pool Configuration
@@ -81,10 +80,6 @@ export function useDisasterSimulation() {
     // Master AbortController for all background fetches - allows stopping ALL processing at once
     const masterAbortControllerRef = useRef<AbortController | null>(null);
 
-    // Track handled auths to prevent double-execution
-    const handledAuthIds = useRef<Set<string>>(new Set());
-    const approvalInProgress = useRef(0);
-
     // Cleanup effect: When simulation STOPS, abort all ongoing work and reset refs
     useEffect(() => {
         if (!isPlaying) {
@@ -96,7 +91,6 @@ export function useDisasterSimulation() {
             // Reset worker tracking refs
             activeWorkerCountRef.current = 0;
             processingIdsRef.current.clear();
-            handledAuthIds.current.clear();
             // Clear streaming buffer
             streamBufferRef.current = "";
             if (streamFlushTimeoutRef.current) {
@@ -574,71 +568,6 @@ export function useDisasterSimulation() {
     }, [time, isPlaying, allIncidents, isMockMode, updateIncident, addLog, throttledSetRawThinkingProcess]);
 
 
-    // PROTOCOL ZERO: Executor (Handles BOTH Manual and Auto-Approvals)
-    useEffect(() => {
-        if (!isPlaying) return;
-
-        const processApprovals = async () => {
-            const decidedIncidents = useSimulationStore.getState().incidents.filter(
-                i => (i.auth_status === "APPROVED" || i.auth_status === "DENIED") && !handledAuthIds.current.has(i.id)
-            );
-
-            for (const inc of decidedIncidents) {
-                if (handledAuthIds.current.has(inc.id)) continue;
-                handledAuthIds.current.add(inc.id);
-                approvalInProgress.current++;
-                const isApproved = inc.auth_status === "APPROVED";
-                const actionLog = isApproved ? "✅ Authorization Verified" : "🚫 Authorization DENIED";
-
-                addLog(`[${time}s] [PROTOCOL ZERO] ${actionLog} for ${inc.id}. Processing decision...`);
-
-                try {
-                    const processed = await requestOperation<Partial<Incident>>("dispatch", {
-                        incident: { ...inc, skip_search_grounding: useSimulationStore.getState().skipSearchGrounding },
-                    });
-                    const current = useSimulationStore.getState().incidents.find(item => item.id === inc.id);
-                    if (!current || (current.storage_id ?? current.timestamp) !== (inc.storage_id ?? inc.timestamp)
-                        || current.auth_status !== inc.auth_status) continue;
-                    updateIncident(inc.id, { ...processed, auth_status: inc.auth_status });
-                    addLog(`[${time}s] [LOGISTICS] Incident Resolution: ${inc.auth_status}`);
-                } catch (e) {
-                    console.error("Error resuming decided incident", e);
-                } finally {
-                    approvalInProgress.current--;
-                }
-            }
-        };
-
-        processApprovals();
-    }, [time, isPlaying, updateIncident, addLog]); // Time dependency ensures periodic check
-
-    // PROTOCOL ZERO: Timeout Monitor
-    useEffect(() => {
-        if (!isPlaying) return;
-
-        const checkTimeouts = async () => {
-            const pendingAuthIncidents = useSimulationStore.getState().incidents.filter(
-                i => i.requires_human_auth && i.auth_status === "PENDING" && i.auth_timeout_at
-            );
-
-            for (const inc of pendingAuthIncidents) {
-                if (inc.auth_timeout_at && time >= inc.auth_timeout_at) {
-                    // TIMEOUT REACHED -> FAIL OPEN (AUTO-APPROVE)
-                    addLog(`[${time}s] [PROTOCOL ZERO] ⚠️ TIMEOUT on ${inc.id}. AUTO-APPROVING action...`);
-
-                    // Update Local State - Executor Effect will pick this up
-                    updateIncident(inc.id, {
-                        auth_status: "APPROVED",
-                        reasoning_trace: inc.reasoning_trace + " [AUTO-APPROVED BY SYSTEM TIMEOUT]"
-                    });
-                }
-            }
-        };
-
-        checkTimeouts();
-
-    }, [time, isPlaying, updateIncident, addLog]);
-
     // Auto-Stop Logic
     useEffect(() => {
         if (!isPlaying) return;
@@ -664,7 +593,7 @@ export function useDisasterSimulation() {
         );
 
         // If there are pending auth incidents or pending triage/analysis, don't stop the mission yet
-        if (pendingAuthIncidents.length > 0 || pendingTriageIncidents.length > 0 || approvalInProgress.current > 0) {
+        if (pendingAuthIncidents.length > 0 || pendingTriageIncidents.length > 0 || useSimulationStore.getState().pendingDispatchCount > 0) {
             return; // Keep running until all decisions are made and all incidents triaged
         }
 

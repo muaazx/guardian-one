@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FileText, Play, Square, Timer } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BrandMark } from "./BrandMark";
 import { MissionReportModal } from "./MissionReportModal";
 import { OperatorControls } from "./OperatorControls";
@@ -10,7 +10,7 @@ import { useSimulationStore } from "@/lib/store";
 import { demoRevision, resetSharedDemo, settleDemoWrites } from "@/lib/demo-sync";
 import { requestOperation } from "@/lib/coordinate-request";
 import { cn } from "@/lib/utils";
-import type { MissionReport } from "@/lib/types";
+import type { Incident, MissionReport } from "@/lib/types";
 
 export function WorkspaceHeader({ current }: { current: "command" | "responder" }) {
     const time = useSimulationStore(state => state.time);
@@ -18,6 +18,8 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
     const complete = useSimulationStore(state => state.isMissionComplete);
     const canReport = useSimulationStore(state => state.incidents.some(incident => incident.status === "TRIAGED" || incident.status === "RESOLVED"));
     const generating = useSimulationStore(state => state.isGeneratingReport);
+    const dispatching = useSimulationStore(state => state.pendingDispatchCount > 0);
+    const reportSnapshot = useRef<Incident[] | null>(null);
     const notification = useSimulationStore(state => state.notification);
     const [resetting, setResetting] = useState(false);
 
@@ -49,7 +51,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
     async function openReport() {
         const state = useSimulationStore.getState();
         if (state.isGeneratingReport) return;
-        if (state.report) {
+        if (state.report && reportSnapshot.current === state.incidents) {
             state.setIsReportOpen(true);
             return;
         }
@@ -62,18 +64,8 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
             // A reset clears the in-progress flag and removes the report's incident rows.
             const latest = useSimulationStore.getState();
             if (!latest.isGeneratingReport || (!latest.incidents.length && revision !== demoRevision())) return;
-            const snapshot = new Map(current.incidents.map(incident => [incident.id, incident]));
-            state.setReport({
-                ...report,
-                incidents_log: report.incidents_log.map(row => {
-                    const incident = snapshot.get(row.id);
-                    return {
-                        ...row,
-                        assets: incident?.acknowledged_by ? [incident.acknowledged_by] : row.assets,
-                        verification: incident?.verification_status,
-                    };
-                }),
-            });
+            reportSnapshot.current = current.incidents;
+            state.setReport(report);
             state.setIsReportOpen(true);
         } catch {
             state.showNotification("Could not generate the report. Try again.", "error");
@@ -106,7 +98,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
                                 {playing ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
                                 {playing ? "Stop" : complete ? "Simulation Complete" : time ? "Resume Simulation" : "Start Simulation"}
                             </button>
-                            <button type="button" className="ui-button" disabled={generating || !canReport} onClick={openReport}>
+                            <button type="button" className="ui-button" disabled={resetting || generating || dispatching || !canReport} onClick={openReport}>
                                 <FileText className="size-3.5" /> {generating ? "Preparing Report…" : "View Report"}
                             </button>
                         </>

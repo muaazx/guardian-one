@@ -24,6 +24,7 @@ export function SignalFeed() {
     const incidents = useSimulationStore(state => state.incidents);
     const playing = useSimulationStore(state => state.isPlaying);
     const focus = useSimulationStore(state => state.setFocusedIncidentId);
+    const focused = useSimulationStore(state => state.focusedIncidentId);
     const [filter, setFilter] = useState<FeedFilter>("All");
     const [source, setSource] = useState<Incident | null>(null);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -45,7 +46,7 @@ export function SignalFeed() {
         const location = incident.extracted_address || incident.location.address;
         const teams = dispatchedTeams(incident.assigned_assets);
         return (
-            <article key={incident.id} className={cn("panel space-y-2.5 p-3.5", isReviewing(incident) && "border-blue-200")}>
+            <article key={incident.id} className={cn("panel space-y-2.5 p-3.5", isReviewing(incident) && "border-blue-200", incident.id === focused && "border-brand ring-1 ring-brand")}>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {priority && <span className={cn("pill", priority.tone)}>{priority.label}</span>}
                     {incident.auth_status === "PENDING" ? <span className="pill bg-amber-50 text-amber-900">Approval needed</span> :
@@ -58,7 +59,7 @@ export function SignalFeed() {
                 <p className="line-clamp-2 text-[13px] leading-relaxed text-slate-600">{signalSummary(incident)}</p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-outline pt-2.5">
                     {hasMapLocation(incident) && !incident.manual_trace_required && (
-                        <button type="button" className="ui-link inline-flex items-center gap-1.5" onClick={() => { focus(incident.id); document.getElementById("incident-map")?.scrollIntoView({ block: "nearest" }); }}>
+                        <button type="button" aria-pressed={incident.id === focused} className="ui-link inline-flex items-center gap-1.5" onClick={() => { focus(incident.id); document.getElementById("incident-map")?.scrollIntoView({ block: "nearest" }); }}>
                             <MapPin className="size-3.5" /> Show on Map
                         </button>
                     )}

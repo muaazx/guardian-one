@@ -33,6 +33,7 @@ interface SimulationState {
     isReportOpen: boolean;
     setIsReportOpen: (isOpen: boolean) => void;
 
+    pendingDispatchCount: number;
     isGeneratingReport: boolean;
     setIsGeneratingReport: (isGenerating: boolean) => void;
 
@@ -74,6 +75,7 @@ const initialState = {
     report: null,
     isMissionComplete: false,
     isReportOpen: false,
+    pendingDispatchCount: 0,
     isGeneratingReport: false,
     rawThinkingProcess: null,
     agentAuditLogs: [] as AgentAuditLog[],

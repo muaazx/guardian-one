@@ -67,6 +67,14 @@ export function hasMapLocation(incident?: Incident) {
         Number.isFinite(location.lng) && Math.abs(location.lng) <= 180 && (location.lat !== 0 || location.lng !== 0);
 }
 
+export function incidentMapsUrl(incident: Incident) {
+    if (incident.manual_trace_required) return null;
+    const query = hasMapLocation(incident) ? `${incident.location.lat},${incident.location.lng}`
+        : (incident.extracted_address || incident.location.address)?.trim();
+    if (!query || /^(unknown(?: sector| location)?|n\/?a|command[_ ]center)$/i.test(query)) return null;
+    return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query })}`;
+}
+
 export function signalSummary(incident: Incident) {
     const input = incident.raw_input.trim();
     if (incident.command_intent) return incident.command_intent;

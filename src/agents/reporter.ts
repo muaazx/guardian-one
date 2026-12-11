@@ -3,6 +3,7 @@ import "server-only";
 import { generateGemini } from "@/lib/gemini-client";
 import { type Incident, type MissionReport } from "@/lib/types";
 import { Type } from "@google/genai";
+import { dispatchedTeams, teamLabels } from "@/lib/incident-display";
 import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 export async function generateMissionReport(incidents: Incident[], logs: string[]): Promise<MissionReport> {
@@ -18,11 +19,6 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
         protocol_zero_approved: incidents.filter(i => i.auth_status === "APPROVED").length,
     };
 
-    const airAssets = incidents.filter(i => i.required_asset === 'AIR').length;
-    const marineAssets = incidents.filter(i => i.required_asset === 'MARINE').length;
-    const groundAssets = incidents.filter(i => i.required_asset === 'GROUND').length;
-    const totalDeployments = incidents.filter(i => i.assigned_assets && i.assigned_assets.length > 0).length;
-
     const geographicImpact = [...new Set(incidents.map(i => i.location?.address?.split(',').slice(-2).join(',').trim()).filter((loc): loc is string => !!loc))].slice(0, 5);
 
     const incidents_log = incidents.map(i => ({
@@ -33,9 +29,16 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
         status: i.status,
         category: i.category || "Uncategorized",
         location: i.location?.address || (i.location?.lat ? `${i.location.lat.toFixed(4)}, ${i.location.lng.toFixed(4)}` : "Unknown"),
-        assets: i.assigned_assets || [],
+        assets: i.requires_human_auth && i.auth_status !== "APPROVED" ? [] : i.acknowledged_by ? [i.acknowledged_by] : i.assigned_assets || [],
+        verification: i.verification_status,
         auth_status: i.requires_human_auth ? (i.auth_status || "N/A") : "N/A"
     }));
+
+    const assets = [...new Set(incidents_log.flatMap(row => dispatchedTeams(row.assets)))];
+    const airAssets = assets.filter(asset => asset.startsWith(teamLabels.AIR)).length;
+    const marineAssets = assets.filter(asset => asset.startsWith(teamLabels.MARINE)).length;
+    const groundAssets = assets.filter(asset => asset.startsWith(teamLabels.GROUND)).length;
+    const totalDeployments = assets.length;
 
     const startTime = incidents.length > 0 ? incidents[0].timestamp : new Date().toISOString();
     const endTime = new Date().toISOString();
@@ -78,7 +81,7 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
     
 MISSION STATISTICS:
 - Total Signals Processed: ${missionStats.total}
-- Validated Incidents: ${missionStats.resolved}
+- Reviewed Incidents: ${missionStats.resolved}
 - Critical Alerts: ${missionStats.critical}
 - Protocol Zero Triggered: ${missionStats.protocol_zero_count}
 - Resource Deployments: Air: ${airAssets}, Marine: ${marineAssets}, Ground: ${groundAssets}
@@ -91,7 +94,7 @@ Generate a formal After Action Report (AAR) in JSON format with the following fi
 2. executive_summary: 2-3 sentence high-level overview of the operation.
 3. situational_assessment: Detailed professional assessment of the overall disaster response, effectiveness of AI-human coordination, and current status of the region.
 
-Avoid gamified language like "Performance Score" or "Lives Saved". Use professional, clinical, and authoritative tone.
+Summarize the actions and verification gaps in plain English. The report displays computed counts separately, so omit counts, timing claims, and performance metrics from the prose. Treat queued reports and pending approvals as outstanding, and do not describe them as resolved.
 
 Return valid JSON only.`;
 

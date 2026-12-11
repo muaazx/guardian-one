@@ -4,7 +4,7 @@ import { ArrowUpRight, CheckCircle2, Headset, MapPin, Navigation, Plane, Radio, 
 import { useState } from "react";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { useSimulationStore } from "@/lib/store";
-import { dispatchedTeams, hasMapLocation, incidentTitle, priorityLabels, signalSummary, teamLabels, timeLabel, type Team } from "@/lib/incident-display";
+import { dispatchedTeams, incidentMapsUrl, incidentTitle, priorityLabels, signalSummary, teamLabels, timeLabel, type Team } from "@/lib/incident-display";
 import { cn } from "@/lib/utils";
 import type { Incident } from "@/lib/types";
 
@@ -34,7 +34,7 @@ function Assignment({ incident, team }: { incident: Incident; team: Team }) {
     const priority = incident.priority && priorityLabels[incident.priority];
     const accepted = ["ACKNOWLEDGED", "EN_ROUTE", "ON_SCENE", "RESOLVED"].includes(incident.responder_status ?? "");
     const status = incident.responder_status === "ON_SCENE" ? "On scene" : incident.responder_status === "RESOLVED" ? "Resolved" : "En route";
-    const hasCoordinates = hasMapLocation(incident) && !incident.manual_trace_required;
+    const mapsUrl = incidentMapsUrl(incident);
 
     function accept() {
         const { updateIncident, addLog, showNotification, time } = useSimulationStore.getState();
@@ -67,7 +67,7 @@ function Assignment({ incident, team }: { incident: Incident; team: Team }) {
             {(incident.extracted_address || incident.location.address) && <p className="flex items-start gap-1.5 text-[13px] text-slate-600"><MapPin className="mt-0.5 size-4 shrink-0 text-brand" />{incident.extracted_address || incident.location.address}</p>}
             <div className="flex flex-wrap gap-2 border-t border-outline pt-3">
                 {!accepted && <button type="button" className="ui-button ui-primary" onClick={accept}><Navigation className="size-4" /> Accept &amp; En Route</button>}
-                {hasCoordinates && <a className="ui-button text-blue-700" href={`https://www.google.com/maps/search/?api=1&query=${incident.location.lat},${incident.location.lng}`} target="_blank" rel="noopener noreferrer"><ArrowUpRight className="size-4" /> Open in Google Maps</a>}
+                {mapsUrl && <a className="ui-button text-blue-700" href={mapsUrl} target="_blank" rel="noopener noreferrer"><ArrowUpRight className="size-4" /> Open in Google Maps</a>}
                 <button type="button" className="ui-button" onClick={backup} disabled={incident.backup_requested}><Headset className="size-4" /> {incident.backup_requested ? "Backup Requested" : "Request Backup"}</button>
             </div>
         </article>

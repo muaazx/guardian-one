@@ -18,7 +18,7 @@ export default function CommandDashboard() {
                 <aside aria-label="Emergency Feed" className="order-2 flex max-h-[34rem] min-h-0 min-w-0 flex-col border-b border-outline lg:order-1 lg:max-h-none lg:border-r lg:border-b-0">
                     <SignalFeed />
                 </aside>
-                <section id="incident-map" aria-label="Incident map" className="order-1 relative min-h-[24rem] min-w-0 lg:order-2 lg:min-h-0">
+                <section id="incident-map" aria-label="Incident map" className="order-1 relative min-h-[32rem] min-w-0 lg:order-2 lg:min-h-0">
                     <TacticalMap />
                 </section>
                 <aside aria-label="AI Assistant" className="order-3 flex max-h-[39rem] min-h-0 min-w-0 flex-col lg:max-h-none lg:border-l lg:border-outline">

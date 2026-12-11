@@ -31,12 +31,15 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
         // If APPROVED, we proceed to standard logic below...
     }
 
+    // Hold the team named in the human decision even if the model recommends another one.
+    const approvedTeam = incident.requires_human_auth && incident.auth_status === "APPROVED" ? incident.required_asset : undefined;
+    const approvedAsset = approvedTeam === "AIR" ? "AIR-DELTA-01" : approvedTeam === "MARINE" ? "MARINE-DELTA-01" : approvedTeam === "GROUND" ? "GROUND-DELTA-01" : undefined;
+
     if (!process.env.GEMINI_API_KEY) {
-        const demoRescue = incident.id === "EVT-AUTH-001" && incident.auth_status === "APPROVED";
         return {
-            assigned_assets: demoRescue ? ["Rescue Boat"] : [],
-            reasoning_trace: demoRescue
-                ? "Simulated rescue boat assignment authorized."
+            assigned_assets: approvedAsset ? [approvedAsset] : [],
+            reasoning_trace: approvedAsset
+                ? "Operator-approved team assigned for this exercise."
                 : "Gemini unavailable. Logistics requires manual review.",
             verification_status: "UNVERIFIED",
         };
@@ -142,9 +145,9 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
         const assetKind = result.required_asset_type?.toUpperCase();
         return {
             model_id: generation.model_id,
-            assigned_assets: result.recommended_asset ? [result.recommended_asset] : [],
-            required_asset: assetKind === "AIR" || assetKind === "MARINE" || assetKind === "GROUND"
-                ? assetKind : incident.required_asset ?? "General",
+            assigned_assets: approvedAsset ? [approvedAsset] : result.recommended_asset ? [result.recommended_asset] : [],
+            required_asset: approvedTeam ?? (assetKind === "AIR" || assetKind === "MARINE" || assetKind === "GROUND"
+                ? assetKind : incident.required_asset ?? "General"),
             reasoning_trace: incident.auth_status === "APPROVED"
                 ? `[PROTOCOL ZERO SANCTIONED]: ACTION AUTHORIZED BY COMMANDER. ${result.routing_notes}`
                 : incident.type === "COMMAND"
@@ -158,7 +161,8 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
         options?.signal?.throwIfAborted();
         return {
             verification_status: "UNVERIFIED",
-            reasoning_trace: "Gemini logistics unavailable. Assignment requires manual review."
+            assigned_assets: approvedAsset ? [approvedAsset] : incident.assigned_assets,
+            reasoning_trace: approvedAsset ? "Operator-approved team assigned. Check routing details manually." : "Gemini logistics unavailable. Assignment requires manual review."
         };
     }
 }
