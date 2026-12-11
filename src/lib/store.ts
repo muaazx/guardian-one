@@ -6,6 +6,8 @@ import { sharedDemoEnabled, writeDemo } from "./demo-sync";
 interface SimulationState {
     time: number;
     isPlaying: boolean;
+    skipSearchGrounding: boolean;
+    disableSearchGrounding: () => void;
     incidents: Incident[];
     logs: string[];
     agentAuditLogs: AgentAuditLog[]; // New: Detailed Audit Trail
@@ -23,8 +25,6 @@ interface SimulationState {
     setFocusedIncidentId: (id: string | null) => void;
     notification: { message: string, type: "error" | "success" | "info" } | null;
     showNotification: (message: string, type?: "error" | "success" | "info") => void;
-    isMicAuthorized: boolean;
-    setIsMicAuthorized: (authorized: boolean) => void;
     report: MissionReport | null;
     setReport: (report: MissionReport | null) => void;
     isMissionComplete: boolean;
@@ -65,12 +65,12 @@ interface SimulationState {
 const initialState = {
     time: 0,
     isPlaying: false,
+    skipSearchGrounding: false,
     incidents: [] as Incident[],
     logs: [] as string[],
     isMockMode: false,
     focusedIncidentId: null,
     notification: null,
-    isMicAuthorized: false,
     report: null,
     isMissionComplete: false,
     isReportOpen: false,
@@ -94,6 +94,7 @@ export const useSimulationStore = create<SimulationState>()(
             agentAuditLogs: initialState.agentAuditLogs,
 
             setTime: (time) => set({ time }),
+            disableSearchGrounding: () => set({ skipSearchGrounding: true }),
             incrementTime: () => set((state) => ({ time: state.time + 1 })),
             setIsPlaying: (isPlaying) => set((state) => {
                 // When STOPPING the simulation, abort all active processing
@@ -166,8 +167,6 @@ export const useSimulationStore = create<SimulationState>()(
                 setTimeout(() => set({ notification: null }), 5000);
             },
 
-            setIsMicAuthorized: (isMicAuthorized) => set({ isMicAuthorized }),
-
             setReport: (report) => set({ report }),
 
             setIsMissionComplete: (isMissionComplete) => set({ isMissionComplete }),
@@ -192,7 +191,7 @@ export const useSimulationStore = create<SimulationState>()(
 
             resetSimulation: () => {
                 get().activeAbortController?.abort();
-                set({ ...initialState, isMicAuthorized: get().isMicAuthorized });
+                set(initialState);
             },
         }),
         {

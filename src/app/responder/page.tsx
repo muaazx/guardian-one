@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useSimulationStore } from "@/lib/store";
-import { useDemoRealtime } from "@/hooks/useDemoRealtime";
+import { OperatorControls } from "@/components/OperatorControls";
 import {
     CheckCircle2,
     ShieldAlert,
@@ -24,7 +24,6 @@ import { motion, AnimatePresence } from "framer-motion";
 type AssetRole = "AIR" | "MARINE" | "GROUND";
 
 export default function ResponderPage() {
-    useDemoRealtime();
     const { incidents } = useSimulationStore();
     const [activeRole, setActiveRole] = useState<AssetRole>("MARINE");
     const [currentTime, setCurrentTime] = useState(new Date());
@@ -44,27 +43,23 @@ export default function ResponderPage() {
             return incident.status !== "PENDING";
         }
 
-        if (incident.status === "PENDING") return false;
+        if (incident.status === "PENDING" || incident.status === "ANALYZING") return false;
+        if (incident.requires_human_auth && (incident.auth_status !== "APPROVED"
+            || !incident.assigned_assets?.some(asset => !["AWAITING AUTH", "ABORTED", "NO_ACTION"].includes(asset)))) return false;
         return incident.required_asset === activeRole;
     });
 
     const pendingCount = filteredIncidents.filter(i => i.status !== "RESOLVED").length;
-    const totalProcessed = incidents.filter(i => i.status !== "PENDING").length;
 
     // Return null or placeholder during hydration to prevent mismatch
     if (!hasMounted) return <div className="min-h-screen bg-zinc-950" />;
 
     return (
-        <div className="min-h-screen bg-zinc-950 text-zinc-300 font-sans selection:bg-emerald-500/30 overflow-x-hidden">
-            {/* Tactical Overlays */}
-            <div className="fixed inset-0 pointer-events-none z-50">
-                <div className="absolute inset-0 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[length:100%_2px,3px_100%] opacity-20" />
-                <div className="absolute inset-0 bg-zinc-950 [mask-image:radial-gradient(ellipse_at_center,transparent_20%,black)] opacity-60" />
-            </div>
+        <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#0b1014] font-sans text-zinc-200 selection:bg-emerald-500/30">
 
             {/* Top Bar / Status */}
-            <div className="bg-zinc-950 border-b border-emerald-500/20 px-4 py-2 flex items-center justify-between text-[10px] font-mono tracking-widest text-emerald-500/60 uppercase">
-                <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-300/30 bg-[#11201e] px-4 py-2.5 font-mono text-xs font-medium tracking-wide text-emerald-200 uppercase">
+                <div className="flex items-center gap-3">
                     <span className="flex items-center gap-1.5">
                         <span className="w-1 h-1 bg-emerald-500 rounded-full animate-pulse" />
                         SYSTEM: OPERATIONAL
@@ -73,13 +68,13 @@ export default function ResponderPage() {
                 </div>
                 <div className="flex items-center gap-4">
                     <span>{currentTime.toLocaleTimeString()}</span>
-                    <span className="text-zinc-600">INCIDENTS: {incidents.length}</span>
+                    <span className="rounded border border-emerald-300/35 px-2 py-0.5 text-emerald-100">INCIDENTS: {incidents.length}</span>
                 </div>
             </div>
 
             {/* Main Cockpit Header */}
-            <header className="sticky top-0 z-40 bg-zinc-950/90 backdrop-blur-xl border-b border-zinc-800/50 p-4 shadow-2xl">
-                <div className="max-w-5xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <header className="z-40 border-b border-zinc-700 bg-[#10181d] p-4 md:sticky md:top-0">
+                <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
                         <div className="p-2 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
                             <ShieldAlert className="w-6 h-6 text-emerald-500" />
@@ -88,7 +83,7 @@ export default function ResponderPage() {
                             <h1 className="text-xl font-bold tracking-tighter text-white flex items-center gap-2">
                                 GUARDIAN ONE <span className="text-emerald-500">RESPONDER</span>
                             </h1>
-                            <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Autonomous Triage Network</p>
+                            <p className="text-xs font-mono text-zinc-300 uppercase tracking-wide">Autonomous Triage Network</p>
                         </div>
                     </div>
 
@@ -117,12 +112,15 @@ export default function ResponderPage() {
                         />
                     </div>
                 </div>
+                <div className="mx-auto mt-3 max-w-5xl">
+                    <OperatorControls current="responder" />
+                </div>
             </header>
 
             {/* Tactical Grid Body */}
-            <main className="max-w-5xl mx-auto p-4 md:p-8 space-y-6 relative z-10">
+            <main className="relative z-10 mx-auto w-full max-w-5xl flex-1 space-y-6 p-4 pb-10 md:p-8 md:pb-12">
                 <div className="flex items-center gap-4 border-b border-zinc-800 pb-4">
-                    <div className="text-xs font-mono text-zinc-500 uppercase flex items-center gap-2">
+                    <div className="text-xs font-mono text-zinc-300 uppercase flex items-center gap-2">
                         <Activity className="w-3 h-3 text-emerald-500" />
                         Unit Identification: {activeRole}-DELTA-01
                     </div>
@@ -136,11 +134,10 @@ export default function ResponderPage() {
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
-                        className="flex flex-col items-center justify-center py-32 border-2 border-dashed border-zinc-900 rounded-3xl"
+                        className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-700 py-20"
                     >
-                        <CheckCircle2 className="w-16 h-16 text-zinc-800 mb-4" />
-                        <h2 className="text-zinc-600 font-mono uppercase tracking-[0.2em] text-sm">Standby Area Clear</h2>
-                        <p className="text-zinc-700 text-[10px] mt-2 italic px-8 text-center">Monitoring high-priority distress signals across decentralized nodes...</p>
+                        <CheckCircle2 className="mb-4 size-12 text-emerald-300" />
+                        <h2 className="text-zinc-200 font-mono uppercase tracking-[0.2em] text-sm">Standby Area Clear</h2>
                     </motion.div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -154,8 +151,8 @@ export default function ResponderPage() {
             </main>
 
             {/* Bottom System Info */}
-            <footer className="fixed bottom-0 left-0 right-0 bg-zinc-950/80 backdrop-blur-md border-t border-zinc-900 p-2 text-center pointer-events-none">
-                <p className="text-[8px] font-mono text-zinc-700 uppercase tracking-[0.3em]">
+            <footer className="border-t border-zinc-700 bg-[#10181d] px-4 py-4 text-center">
+                <p className="text-xs font-mono text-zinc-300 uppercase tracking-widest">
                     Shared Demo | Protocol Zero | Gemini
                 </p>
             </footer>

@@ -1,7 +1,6 @@
-"use server";
+import "server-only";
 
 import { generateGemini } from "@/lib/gemini-client";
-import { MODELS } from "@/lib/constants";
 import { type Incident, type MissionReport } from "@/lib/types";
 import { Type } from "@google/genai";
 import { extractAndParseJSON } from "@/lib/gemini-utils";
@@ -98,7 +97,6 @@ Return valid JSON only.`;
 
     try {
         const generation = await generateGemini({
-            model: MODELS.REASONING,
             contents: prompt,
             config: {
                 responseMimeType: "application/json",

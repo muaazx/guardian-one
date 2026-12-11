@@ -2,7 +2,7 @@
 
 Autonomous Multi-Agent Crisis Command. Built for the Golden Hour.
 
-1. Open the command dashboard and the responder view on another device.
+1. Sign in on the command dashboard and the responder view on another device.
 2. Initialize the exercise. The first of 11 synthetic signals arrives at two seconds, with subsequent signals four seconds apart.
 3. Review text and audio triage, video surveillance, the map, and the agent activity panel. Use Locate or Play Media on a processed card.
 4. Review the final Protocol Zero rescue request. Authorize or decline it. The simulation also demonstrates timeout approval.

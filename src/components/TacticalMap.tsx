@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
-import { APIProvider, Map, AdvancedMarker, InfoWindow, useMap, MapMouseEvent } from "@vis.gl/react-google-maps";
+import { APIProvider, Map, AdvancedMarker, InfoWindow, useMap } from "@vis.gl/react-google-maps";
 import { useSimulationStore } from "@/lib/store";
 import { type Incident } from "@/lib/types";
 import { AnimatePresence, motion } from "framer-motion";
@@ -15,11 +15,16 @@ const PRIORITY_COLORS = {
     DEFAULT: "#06b6d4"  // Cyan 500
 };
 
+function hasMapLocation(incident: Incident | undefined): incident is Incident {
+    const location = incident?.location;
+    return !!location && Number.isFinite(location.lat) && Number.isFinite(location.lng)
+        && (location.lat !== 0 || location.lng !== 0) && !incident.manual_trace_required;
+}
+
 // Map Controller component for auto-flying to incidents
 function MapController({ incidents }: { incidents: Incident[] }) {
     const { focusedIncidentId, spotlightId } = useSimulationStore();
     const map = useMap();
-    const lastAutoFlyId = { current: null as string | null };
     const animationFrameRef = useRef<number | null>(null);
 
     // Cinematic 3D Fly-To Animation
@@ -32,7 +37,6 @@ function MapController({ incidents }: { incidents: Incident[] }) {
         const startCenter = map.getCenter();
         const startZoom = map.getZoom() || 13;
         const startTilt = map.getTilt() || 0;
-        const startHeading = map.getHeading() || 0;
 
         if (!startCenter || !Number.isFinite(targetLat) || !Number.isFinite(targetLng)) {
             map.moveCamera({ center: { lat: targetLat, lng: targetLng }, zoom: targetZoom });
@@ -43,11 +47,15 @@ function MapController({ incidents }: { incidents: Incident[] }) {
         const startLng = startCenter.lng();
 
         // Animation Configuration
-        const duration = 4000; // Slow, majestic flight
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            map.moveCamera({ center: { lat: targetLat, lng: targetLng }, zoom: targetZoom, tilt: 0 });
+            return;
+        }
+        const duration = 1500;
         const startTime = performance.now();
 
         // Target 3D Orientation
-        const targetTilt = 45; // 45 degree tilt for 3D effect at destination
+        const targetTilt = 20;
         const targetHeading = 0; // Reset heading North
 
         // Flight Arc Configuration
@@ -133,8 +141,8 @@ function MapController({ incidents }: { incidents: Incident[] }) {
         if (lastSpotlightFlyId.current === spotlightId) return;
 
         const incident = incidents.find(i => i.id === spotlightId);
-        if (incident?.location?.lat && incident?.location?.lng) {
-            cinematicFlyTo(incident.location.lat, incident.location.lng, 18);
+        if (hasMapLocation(incident)) {
+            cinematicFlyTo(incident.location.lat, incident.location.lng, 15);
             lastSpotlightFlyId.current = spotlightId;
         }
     }, [spotlightId, map, cinematicFlyTo, incidents]);
@@ -322,7 +330,7 @@ export function TacticalMap({ className }: { className?: string }) {
     const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
     const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
 
-    const handleMapClick = (ev: MapMouseEvent) => {
+    const handleMapClick = () => {
         setSelectedIncidentId(null);
     };
 
@@ -348,18 +356,12 @@ export function TacticalMap({ className }: { className?: string }) {
         );
     }
 
-    const firstWithLocation = incidents.find(i => i.location && i.location.lat !== null && i.location.lng !== null);
+    const firstWithLocation = incidents.find(hasMapLocation);
     const center = firstWithLocation
         ? { lat: firstWithLocation.location.lat, lng: firstWithLocation.location.lng }
         : { lat: 40.7128, lng: -74.0060 };
 
-    const visibleIncidents = incidents.filter(incident =>
-        incident.location &&
-        incident.location.lat !== 0 &&
-        incident.location.lng !== 0 &&
-        !incident.manual_trace_required &&
-        incident.status !== "PENDING"
-    );
+    const visibleIncidents = incidents.filter(incident => hasMapLocation(incident) && incident.status !== "PENDING");
 
     return (
         <div className={`relative h-full w-full rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950 shadow-2xl ${className}`}>
@@ -385,23 +387,22 @@ export function TacticalMap({ className }: { className?: string }) {
                 </div>
             </div>
 
-            {/* 2. Map Component */}
-            {/* Added style filter to force darkness regardless of map tiles */}
-            <div className="h-full w-full" style={{ filter: "brightness(0.7) contrast(1.2) grayscale(0.3)" }}>
+            <div className="h-full w-full">
                 <APIProvider apiKey={apiKey}>
                     <Map
                         defaultCenter={center}
-                        defaultZoom={13}
+                        defaultZoom={11}
                         minZoom={4}
                         mapId={mapId}
                         disableDefaultUI={true}
+                        zoomControl={true}
                         clickableIcons={false}
                         className="h-full w-full"
-                        gestureHandling="greedy"
+                        gestureHandling="cooperative"
                         colorScheme="DARK"
                         renderingType="VECTOR"
                         reuseMaps={true}
-                        defaultTilt={45}
+                        defaultTilt={0}
                         defaultHeading={0}
                         onClick={handleMapClick}
                     >
@@ -418,19 +419,6 @@ export function TacticalMap({ className }: { className?: string }) {
                     </Map>
                 </APIProvider>
             </div>
-
-            {/* REMOVED pure black overlay - rely on CSS filter for darkness to avoid layering issues */}
-
-            {/* 4. Radar Sweep Effect (The "Cool" Factor) */}
-            <div className="absolute inset-0 pointer-events-none z-[300] overflow-hidden opacity-30">
-                <div className="absolute inset-[-50%] w-[200%] h-[200%] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_340deg,rgba(16,185,129,0.1)_360deg)] animate-radar-spin origin-center"></div>
-            </div>
-
-            {/* 5. CRT/Scanline Overlay */}
-            <div className="absolute inset-0 pointer-events-none z-[350] bg-[linear-gradient(rgba(18,18,18,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[length:100%_2px,3px_100%] opacity-20"></div>
-
-            {/* 6. Vignette */}
-            <div className="absolute inset-0 pointer-events-none z-[350] bg-[radial-gradient(circle,transparent_60%,rgba(9,9,11,0.8)_100%)]"></div>
 
             {/* 7. Corner HUD Elements */}
             <svg className="absolute top-2 left-2 w-16 h-16 z-[360] opacity-50 pointer-events-none text-emerald-500/40" viewBox="0 0 100 100">

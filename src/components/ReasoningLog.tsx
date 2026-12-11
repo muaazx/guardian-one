@@ -3,7 +3,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useSimulationStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { MODELS } from "@/lib/constants";
 import { Mic, Target, Loader2, CheckCircle, XCircle } from "lucide-react";
 
 // Custom Markdown-lite formatter
@@ -184,30 +183,30 @@ export function ReasoningLog({ className }: { className?: string }) {
     }, [rawThinkingProcess, latestTriaged, pendingIncident, displayLogs]);
 
     return (
-        <div className={cn("flex flex-col gap-2 p-4 bg-zinc-950 border border-zinc-800 rounded-lg h-full font-mono text-xs", className)}>
+        <div className={cn("flex h-full min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain rounded-lg bg-zinc-950 p-3 font-mono text-xs", className)}>
             {/* ... header and logs ... */}
-            <div className="flex items-center gap-2 border-b border-zinc-800 pb-3 mb-2">
+            <div className="mb-2 flex shrink-0 items-center gap-2 border-b border-zinc-700 pb-3">
                 <div className="relative">
                     <div className="w-2 h-2 rounded-full bg-emerald-500" />
                     <div className="absolute inset-0 w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
                 </div>
                 <h3 className="text-zinc-300 font-bold uppercase tracking-wider text-[11px]">System Activity</h3>
-                <span className="ml-auto text-[9px] text-zinc-600 bg-zinc-900 px-2 py-0.5 rounded">
+                <span className="ml-auto whitespace-nowrap rounded border border-zinc-600 bg-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-100">
                     {logs.length} entries
                 </span>
             </div>
 
             {/* Activity Log */}
-            <div ref={scrollRef} className="flex-1 overflow-y-auto space-y-1 min-h-[80px] max-h-[350px]">
+            <div ref={scrollRef} className="min-h-24 max-h-64 flex-1 space-y-1 overflow-y-auto overscroll-contain">
                 {displayLogs.length === 0 ? (
-                    <div className="text-zinc-600 text-center py-4 animate-pulse">
+                    <div className="py-4 text-center text-zinc-300">
                         Initializing system...
                     </div>
                 ) : (
                     displayLogs.map((log, i) => (
                         <div
                             key={i}
-                            className="text-zinc-500 flex items-start gap-2 py-0.5 hover:bg-zinc-900/30 px-1 rounded transition-colors"
+                            className="flex items-start gap-2 rounded px-1 py-1 text-zinc-300 transition-colors hover:bg-zinc-900"
                         >
                             <span className="text-emerald-500/40 shrink-0">›</span>
                             <span className="break-all">{log}</span>
@@ -268,7 +267,7 @@ export function ReasoningLog({ className }: { className?: string }) {
                         </h4>
                         <div className="ml-auto flex items-center gap-2">
                             <span className="text-[9px] text-zinc-500 font-mono">
-                                MODEL: {MODELS.REASONING}
+                                MODEL: Selecting
                             </span>
                         </div>
                     </div>
@@ -523,19 +522,19 @@ export function ReasoningLog({ className }: { className?: string }) {
                     )}
                 </div>
             ) : (
-                <div className="mt-auto border-t border-zinc-800 pt-3 opacity-50">
+                <div className="mt-auto shrink-0 border-t border-zinc-700 pt-3">
                     <div className="flex items-center gap-2 mb-2">
                         <div className="flex items-center gap-1">
                             <span className="w-1.5 h-1.5 bg-zinc-600 rounded-full" />
                             <span className="w-1.5 h-1.5 bg-zinc-600 rounded-full" />
                             <span className="w-1.5 h-1.5 bg-zinc-600 rounded-full" />
                         </div>
-                        <h4 className="text-zinc-500 font-bold uppercase text-[10px] tracking-widest">
+                        <h4 className="text-zinc-200 font-bold uppercase text-[10px] tracking-widest">
                             AI Reasoning Trace
                         </h4>
                     </div>
-                    <div className="bg-zinc-900/30 p-3 rounded-lg border border-zinc-800/50 min-h-[100px] flex items-center justify-center">
-                        <div className="text-zinc-600 text-[10px] font-mono italic">
+                    <div className="flex min-h-[100px] items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 p-3">
+                        <div className="text-zinc-300 text-[11px] font-mono">
                             {isMissionComplete ? "[MISSION COMPLETE] All Signals Processed" : "[SYSTEM STANDBY] Awaiting Signal..."}
                         </div>
                     </div>

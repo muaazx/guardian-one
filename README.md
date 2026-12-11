@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Choose **Initialize** to play the seeded exercise. The final incident prompts a Protocol Zero decision. Choose **Generate Mission Report** after the exercise, then use the report's PDF export. **Reset Demo** clears the shared simulation.
+Open http://localhost:3000 and sign in with an operator account. Choose **Initialize** to play the seeded exercise. The final incident prompts a Protocol Zero decision. Choose **Generate Mission Report** after the exercise, then use the report's PDF export. **Reset Demo** clears the shared simulation.
 
 ### Configure the demo
 
@@ -26,16 +26,18 @@ Open http://localhost:3000. Choose **Initialize** to play the seeded exercise. T
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Browser key restricted to the Maps JavaScript API and the demo origins. |
 | `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` | JavaScript map ID from Google Cloud. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Demo project URL. |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key for reads and Realtime. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key for sign-in, authenticated reads, and Realtime. |
 | `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for writes and reset. |
 
-Apply [the MVP migration](supabase/migrations/001_mvp_init.sql) and then [the Gemini logging migration](supabase/migrations/002_gemini_model_logs.sql) before running the shared demo. Use a dedicated demo database and synthetic data. The UI and shared write/reset endpoints are open to visitors. Run the exercise from one command dashboard and use the responder view on other devices.
+Apply [the MVP migration](supabase/migrations/001_mvp_init.sql) and then [the Gemini logging migration](supabase/migrations/002_gemini_model_logs.sql). Reapply the MVP migration on existing demo projects to restrict table reads to authenticated users.
 
-The app can run in local browser mode when the public Supabase settings are unset. Without a Gemini key it uses manual triage and an offline report for the seeded exercise. The tactical map displays a setup message until both Maps values are set.
+In Supabase Authentication, disable **Allow new users to sign up**. Command creates confirmed email/password operator accounts in the Supabase Users dashboard. Use a dedicated demo database and synthetic data. Drive the exercise from one command dashboard and sign in on each responder device.
+
+Without a Gemini key the app uses manual triage and an offline report for the seeded exercise. The tactical map displays a setup message until both Maps values are set.
 
 ## AI and map setup
 
-`gemini-3.5-flash-lite` leads coordinator routing and `gemini-4-hydrogen` leads specialist work. The shared client falls back across stable Flash and Flash-Lite models under quota or service pressure, and records the model that answered. Triage, surveillance, and logistics try Google Search Grounding. If grounding is unavailable, the incident stays unverified and keeps its life-safety priority.
+`gemini-3.5-flash-lite` leads all roles, followed by `gemini-3.1-flash-lite`, `gemini-3.8-flash`, and `gemini-4-hydrogen`. The client records the model that answered. Triage, surveillance, and logistics try Google Search Grounding until a grounded request hits a quota error for that run. Unverified reports keep their life-safety priority.
 
 The map uses the Maps JavaScript API and coordinates from the exercise or Gemini. The responder opens directions or a pin in Google Maps. The command dashboard retains the browser's hold-to-talk voice control.
 

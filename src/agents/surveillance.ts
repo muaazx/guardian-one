@@ -1,7 +1,6 @@
-"use server";
+import "server-only";
 
-import { generateGemini, type GeminiOptions } from "@/lib/gemini-client";
-import { MODELS } from "@/lib/constants";
+import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
 import { Type } from "@google/genai";
 import fs from "fs";
@@ -12,7 +11,7 @@ import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 
 // The Surveillance Agent analyzes drone footage (frames or videos) to assess damage.
-export async function analyzeSurveillance(incident: Incident, onThought?: (thought: string) => void, options?: Pick<GeminiOptions, "signal" | "onAttempt">): Promise<Partial<Incident>> {
+export async function analyzeSurveillance(incident: Incident, onThought?: (thought: string) => void, options?: GeminiRunOptions): Promise<Partial<Incident>> {
     if (!process.env.GEMINI_API_KEY) {
         console.error("[SURVEILLANCE] GEMINI_API_KEY missing. Cannot proceed with Live Analysis.");
         return {
@@ -27,7 +26,7 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
     }
     console.log(`[SURVEILLANCE] ========================================`);
     console.log(`[SURVEILLANCE] Analyzing drone footage for incident ${incident.id}...`);
-    console.log(`[SURVEILLANCE] Using model: ${MODELS.SURVEILLANCE}`);
+
 
     // Load the actual video/media file for analysis
     let mediaData = "";
@@ -125,7 +124,6 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
         ];
 
         const generation = await generateGemini({
-            model: MODELS.SURVEILLANCE,
             contents: contents,
             config: {
                 systemInstruction: systemInstruction,

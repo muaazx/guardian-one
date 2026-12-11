@@ -143,28 +143,28 @@ export function SignalFeed({ className }: { className?: string }) {
     };
 
     return (
-        <div className={cn("flex flex-col h-full bg-zinc-950 border border-zinc-800 rounded-lg overflow-hidden shadow-2xl", className)}>
+        <div className={cn("flex min-h-0 flex-col h-full bg-zinc-950 rounded-lg overflow-hidden", className)}>
             {/* Header */}
-            <div className="shrink-0 p-4 border-b border-white/5 bg-gradient-to-r from-zinc-900 to-black flex items-center justify-between">
-                <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-700 bg-zinc-900 px-3 py-4">
+                <div className="flex min-w-0 items-center gap-2">
                     <div className="relative">
                         <Activity className="w-4 h-4 text-emerald-500 relative z-10" />
                         <div className="absolute inset-0 bg-emerald-500/20 blur-md animate-pulse" />
                     </div>
-                    <span className="font-bold text-sm tracking-widest text-zinc-100 uppercase">Signal Intelligence</span>
+                    <span className="text-xs font-bold tracking-wide text-zinc-100 uppercase">Signal Intelligence</span>
                 </div>
-                <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono text-zinc-500">LIVE FEED</span>
+                <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+                    <span className="whitespace-nowrap font-mono text-[10px] text-emerald-200">LIVE FEED</span>
                     <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 </div>
             </div>
 
             {/* Feed List */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-4 scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 space-y-4 scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent">
                 {incidents.length === 0 && (
-                    <div className="flex flex-col items-center justify-center h-full text-center py-20 opacity-40">
-                        <Radio className="w-12 h-12 text-zinc-600 mb-4 animate-pulse" />
-                        <span className="text-zinc-500 text-xs font-mono tracking-widest uppercase">Scanning Frequencies...</span>
+                    <div className="flex h-full min-h-40 flex-col items-center justify-center py-8 text-center">
+                        <Radio className="mb-4 size-9 text-emerald-300" />
+                        <span className="text-zinc-200 text-xs font-mono tracking-widest uppercase">Scanning Frequencies...</span>
                     </div>
                 )}
 

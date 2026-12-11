@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Mic } from "lucide-react";
 import { useSimulationStore } from "@/lib/store";
-import { coordinateIncident } from "@/agents/coordinator";
+import { requestOperation } from "@/lib/coordinate-request";
 import { cn } from "@/lib/utils";
 import { type Incident } from "@/lib/types";
 
@@ -19,10 +19,11 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
     const chunksRef = useRef<Blob[]>([]);
     // Prevent auto-restart if user intentionally stopped
     const intentionalStopRef = useRef(false);
+    const pressActive = useRef(false);
 
     // Global Store
     const {
-        addIncident, updateIncident, addLog, time, showNotification, isMicAuthorized,
+        addIncident, updateIncident, addLog, time, showNotification,
         setIsVoiceProcessing // New global setter
     } = useSimulationStore();
 
@@ -51,6 +52,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
         // Stop Audio
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
             mediaRecorderRef.current.stop();
+            mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
         }
 
         setIsRecording(false);
@@ -60,15 +62,17 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
     };
 
     const startRecording = async () => {
+        pressActive.current = true;
         intentionalStopRef.current = false; // Reset flag
-        if (!isMicAuthorized) {
-            showNotification("Microphone permission required for Voice Override.", "error");
-            return;
-        }
 
         try {
             // 1. Initialize MediaRecorder (Fallback & Truth)
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (!pressActive.current) {
+                stream.getTracks().forEach(track => track.stop());
+                showNotification("Microphone ready. Hold Voice Override to speak.", "info");
+                return;
+            }
             mediaRecorderRef.current = new MediaRecorder(stream);
             chunksRef.current = [];
 
@@ -135,6 +139,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
     };
 
     const stopRecording = () => {
+        pressActive.current = false;
         if (!isRecording) return;
         intentionalStopRef.current = true; // Mark as intentional stop so onend doesn't restart
         setIsRecording(false);
@@ -280,7 +285,9 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
                 transcript_context: textInput || "Audio Command - Pending Transcription" // <-- NEW
             };
 
-            const processed = await coordinateIncident(payloadIncident);
+            const processed = await requestOperation<Incident>("override", {
+                incident: { ...payloadIncident, skip_search_grounding: useSimulationStore.getState().skipSearchGrounding },
+            });
 
             // CRITICAL FIX: Get FRESH incident data from store, NOT stale incidentContext prop
             // This prevents race conditions where the simulation hook updated the incident in the meantime
@@ -356,7 +363,8 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
             <button
                 onMouseDown={startRecording}
                 onMouseUp={stopRecording}
-                onMouseLeave={(e) => {
+                onMouseLeave={() => {
+                    pressActive.current = false;
                     if (isRecording) {
                         abortRecording();
                     }
@@ -370,11 +378,9 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
                         ? "bg-red-600 border-red-500 text-white shadow-[0_0_20px_rgba(220,38,38,0.6)] scale-105"
                         : isProcessing
                             ? "bg-amber-500/10 border-amber-500/50 text-amber-400 cursor-wait"
-                            : !isMicAuthorized
-                                ? "bg-zinc-900 border-red-900/50 text-red-700 opacity-50 cursor-not-allowed"
-                                : "bg-emerald-500/5 border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/40 hover:shadow-[0_0_15px_rgba(16,185,129,0.1)] hover:scale-[1.02]"
+                            : "bg-emerald-500/5 border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/40 hover:shadow-[0_0_15px_rgba(16,185,129,0.1)] hover:scale-[1.02]"
                 )}
-                title={!isMicAuthorized ? "Microphone permission denied" : "Hold to Speak / Drag out to Cancel"}
+                title="Hold to Speak / Drag out to Cancel"
             >
                 <div className={cn(
                     "w-1.5 h-1.5 rounded-full transition-all duration-300 shrink-0",

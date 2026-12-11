@@ -1,6 +1,6 @@
 import { GoogleGenAI, ThinkingLevel, type GenerateContentParameters } from "@google/genai";
 import { setTimeout as delay } from "node:timers/promises";
-import { MODELS, ROUTING_MODELS, SPECIALIST_MODELS } from "./constants";
+import { GEMINI_MODELS } from "./constants";
 import { serverDatabase } from "./demo-database";
 
 const ai = new GoogleGenAI({
@@ -20,7 +20,11 @@ export interface GeminiOptions {
     incidentId?: string;
     signal?: AbortSignal;
     onAttempt?: (attempt: GeminiAttempt) => void;
+    groundingPolicy?: { disabled: boolean };
+    tokenBudget?: number;
 }
+
+export type GeminiRunOptions = Pick<GeminiOptions, "signal" | "onAttempt" | "groundingPolicy">;
 
 const errorCodes: Record<number, string> = {
     400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 403: "PERMISSION_DENIED", 404: "NOT_FOUND",
@@ -58,19 +62,17 @@ async function recordGeneration({ agent, incidentId }: GeminiOptions, modelId: s
     }
 }
 
-export async function generateGemini(request: GenerateContentParameters, options: GeminiOptions) {
-    const isRouting = request.model === MODELS.COORDINATOR;
-    const chain = isRouting ? ROUTING_MODELS : SPECIALIST_MODELS;
-    const tokenBudget = isRouting ? 384 : 1400;
+export async function generateGemini(request: Omit<GenerateContentParameters, "model">, options: GeminiOptions) {
+    const tokenBudget = options.tokenBudget ?? 1400;
     const config = request.config;
-    let tools = config?.tools;
+    let tools = options.groundingPolicy?.disabled ? config?.tools?.filter(tool => !("googleSearch" in tool)) : config?.tools;
     let grounding = tools?.some(tool => "googleSearch" in tool) ?? false;
 
-    for (const modelId of chain) {
+    for (const modelId of GEMINI_MODELS) {
         let retried503 = false;
         while (true) {
             options.signal?.throwIfAborted();
-            const deadline = AbortSignal.timeout(11_000);
+            const deadline = AbortSignal.timeout(9_000);
             const abortSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
             const lite = modelId === "gemini-3.5-flash-lite" || modelId === "gemini-3.1-flash-lite";
             let response;
@@ -95,9 +97,10 @@ export async function generateGemini(request: GenerateContentParameters, options
                 console.info("[GEMINI] Attempt", options.agent, attempt);
 
                 if (grounding && (failure.groundingError || failure.status === 429)) {
+                    if (failure.status === 429 && options.groundingPolicy) options.groundingPolicy.disabled = true;
                     tools = tools?.filter(tool => !("googleSearch" in tool));
                     grounding = false;
-                    if (failure.groundingError || modelId === chain.at(-1)) continue;
+                    if (failure.groundingError || modelId === GEMINI_MODELS.at(-1)) continue;
                     // A generic 429 cannot distinguish generation quota from Search quota.
                     break;
                 }

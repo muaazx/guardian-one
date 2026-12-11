@@ -1,12 +1,16 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useSimulationStore } from "@/lib/store";
 import simulationData from "@/seed/seed_data.json";
-import { manageLogistics } from "@/agents/logistics";
-import { MODELS } from "@/lib/constants";
+import { requestOperation } from "@/lib/coordinate-request";
 import { type Incident } from "@/lib/types";
 
 // Worker Pool Configuration
 const MAX_CONCURRENT_WORKERS = 1;
+function rememberGroundingQuota(event: { type?: string; status?: number; grounding?: boolean }) {
+    if (event.type === "model_attempt" && event.status === 429 && event.grounding) {
+        useSimulationStore.getState().disableSearchGrounding();
+    }
+}
 
 // Throttle interval for streaming updates (ms) - prevents UI glitches from rapid updates
 const STREAM_UPDATE_THROTTLE_MS = 50;
@@ -237,7 +241,7 @@ export function useDisasterSimulation() {
                         const response = await fetch("/api/coordinate/stream", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ ...incident, status: "ANALYZING" }),
+                            body: JSON.stringify({ ...incident, status: "ANALYZING", skip_search_grounding: useSimulationStore.getState().skipSearchGrounding }),
                             signal: abortSignal, // Attach abort signal
                         });
 
@@ -260,6 +264,7 @@ export function useDisasterSimulation() {
                                 if (!line.trim()) continue;
                                 try {
                                     const event = JSON.parse(line);
+                                    rememberGroundingQuota(event);
                                     if (event.type === "result") {
                                         result = { ...result, ...event.data };
                                     } else if (event.type === "audit_log") {
@@ -318,7 +323,7 @@ export function useDisasterSimulation() {
                         const response = await fetch("/api/coordinate/stream", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ ...heroIncident, status: "ANALYZING" }),
+                            body: JSON.stringify({ ...heroIncident, status: "ANALYZING", skip_search_grounding: useSimulationStore.getState().skipSearchGrounding }),
                             signal: controller.signal // <--- Bind Signal
                         });
 
@@ -342,6 +347,7 @@ export function useDisasterSimulation() {
                                 if (!line.trim()) continue;
                                 try {
                                     const event = JSON.parse(line);
+                                    rememberGroundingQuota(event);
                                     switch (event.type) {
                                         case "thought":
                                             fullThinking += event.content;
@@ -442,6 +448,7 @@ export function useDisasterSimulation() {
                                 signal: masterSignal,
                                 body: JSON.stringify({
                                     ...freshIncident,
+                                    skip_search_grounding: useSimulationStore.getState().skipSearchGrounding,
                                     // FORCE ORIGINAL TYPE to ensure Coordinator routes correctly
                                     type: heroIncident.type,
                                     command_intent: freshIncident.transcript_context,
@@ -469,6 +476,7 @@ export function useDisasterSimulation() {
                                         if (!line.trim()) continue;
                                         try {
                                             const event = JSON.parse(line);
+                                            rememberGroundingQuota(event);
                                             switch (event.type) {
                                                 case "thought":
                                                     overrideThinking += event.content;
@@ -585,7 +593,9 @@ export function useDisasterSimulation() {
                 addLog(`[${time}s] [PROTOCOL ZERO] ${actionLog} for ${inc.id}. Processing decision...`);
 
                 try {
-                    const processed = await manageLogistics(inc);
+                    const processed = await requestOperation<Partial<Incident>>("dispatch", {
+                        incident: { ...inc, skip_search_grounding: useSimulationStore.getState().skipSearchGrounding },
+                    });
                     const current = useSimulationStore.getState().incidents.find(item => item.id === inc.id);
                     if (!current || (current.storage_id ?? current.timestamp) !== (inc.storage_id ?? inc.timestamp)
                         || current.auth_status !== inc.auth_status) continue;

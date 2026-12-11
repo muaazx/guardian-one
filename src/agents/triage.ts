@@ -1,7 +1,6 @@
-"use server";
+import "server-only";
 
-import { generateGemini, type GeminiOptions } from "@/lib/gemini-client";
-import { MODELS } from "@/lib/constants";
+import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
 import { Type } from "@google/genai";
 import fs from "fs";
@@ -11,7 +10,7 @@ import { isSeedMedia } from "@/lib/seed-media";
 import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 
-export async function triageIncident(incident: Incident, onThought?: (thought: string) => void, options?: Pick<GeminiOptions, "signal" | "onAttempt">): Promise<Partial<Incident>> {
+export async function triageIncident(incident: Incident, onThought?: (thought: string) => void, options?: GeminiRunOptions): Promise<Partial<Incident>> {
     if (!process.env.GEMINI_API_KEY) {
         console.error("[TRIAGE] GEMINI_API_KEY missing. Cannot proceed with Live Analysis.");
         return {
@@ -25,7 +24,7 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
     }
     console.log(`[TRIAGE] ========================================`);
     console.log(`[TRIAGE] Analyzing incident ${incident.id}...`);
-    console.log(`[TRIAGE] Using model: ${MODELS.TRIAGE}`);
+
     const inferredType = incident.type || (incident.raw_input.match(/\.(mp3|wav|ogg|webm|m4a|flac)$/i) ? 'AUDIO (inferred)' :
         incident.raw_input.match(/\.(mp4|webm|mov|avi)$/i) ? 'VIDEO (inferred)' :
             incident.raw_input.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? 'IMAGE (inferred)' : 'TEXT');
@@ -178,7 +177,6 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
         }
 
         const generation = await generateGemini({
-            model: MODELS.TRIAGE,
             contents: contents,
             config: {
                 systemInstruction: systemInstruction,

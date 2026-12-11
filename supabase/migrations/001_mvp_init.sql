@@ -47,16 +47,16 @@ alter table public.agent_logs enable row level security;
 alter table public.dispatches enable row level security;
 
 revoke all on public.incidents, public.agent_logs, public.dispatches from anon, authenticated;
-grant select on public.incidents, public.agent_logs, public.dispatches to anon, authenticated;
+grant select on public.incidents, public.agent_logs, public.dispatches to authenticated;
 grant select, insert, update, delete on public.incidents, public.agent_logs, public.dispatches to service_role;
 
 drop policy if exists "Read demo incidents" on public.incidents;
 drop policy if exists "Read demo agent logs" on public.agent_logs;
 drop policy if exists "Read demo dispatches" on public.dispatches;
 
-create policy "Read demo incidents" on public.incidents for select to anon, authenticated using (true);
-create policy "Read demo agent logs" on public.agent_logs for select to anon, authenticated using (true);
-create policy "Read demo dispatches" on public.dispatches for select to anon, authenticated using (true);
+create policy "Read demo incidents" on public.incidents for select to authenticated using (true);
+create policy "Read demo agent logs" on public.agent_logs for select to authenticated using (true);
+create policy "Read demo dispatches" on public.dispatches for select to authenticated using (true);
 
 do $$
 declare

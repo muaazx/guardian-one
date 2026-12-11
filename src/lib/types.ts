@@ -68,6 +68,7 @@ export interface Incident {
 
     // Voice Context Injection
     transcript_context?: string;
+    skip_search_grounding?: boolean;
 }
 
 export interface AgentAuditLog {

@@ -1,14 +1,13 @@
-"use server";
+import "server-only";
 
-import { generateGemini, type GeminiOptions } from "@/lib/gemini-client";
-import { MODELS } from "@/lib/constants";
+import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
 
 
 import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 // The Logistics Agent routes assets and checks for road closures using Grounding.
-export async function manageLogistics(incident: Incident, onThought?: (thought: string) => void, options?: Pick<GeminiOptions, "signal" | "onAttempt">): Promise<Partial<Incident>> {
+export async function manageLogistics(incident: Incident, onThought?: (thought: string) => void, options?: GeminiRunOptions): Promise<Partial<Incident>> {
     console.log(`[LOGISTICS] Routing assets for incident ${incident.id} at ${incident.location.address || incident.location.lat + "," + incident.location.lng}...`);
 
     // We only run logistics for high priority items in this demo flow
@@ -130,7 +129,6 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
 
     try {
         const generation = await generateGemini({
-            model: MODELS.LOGISTICS,
             contents: [{ text: userPrompt }],
             config: {
                 systemInstruction: systemInstruction,

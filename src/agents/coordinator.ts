@@ -1,7 +1,6 @@
-"use server";
+import "server-only";
 
-import { generateGemini, type GeminiOptions } from "@/lib/gemini-client";
-import { MODELS } from "@/lib/constants";
+import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
 import { triageIncident } from "./triage";
 import { analyzeSurveillance } from "./surveillance";
@@ -19,7 +18,7 @@ interface RoutingDecision {
  * AI-driven routing using Gemini Flash.
  * Dynamically determines which specialized agent should handle the incident.
  */
-async function routeWithAI(incident: Incident, options?: Pick<GeminiOptions, "signal" | "onAttempt">): Promise<RoutingDecision | null> {
+async function routeWithAI(incident: Incident, options?: GeminiRunOptions): Promise<RoutingDecision | null> {
     console.log(`[COORDINATOR] Invoking AI routing for ${incident.id}...`);
 
     const systemInstruction = `You are the GUARDIAN ONE Coordinator. You are the "Traffic Cop" for an emergency response system.
@@ -54,7 +53,6 @@ Determine the target agent for this incident.`;
 
     try {
         const response = await generateGemini({
-            model: MODELS.COORDINATOR,
             contents: prompt,
             config: {
                 systemInstruction: systemInstruction,
@@ -78,7 +76,7 @@ Determine the target agent for this incident.`;
                     required: ["target_agent", "confidence", "reasoning"],
                 },
             },
-        }, { agent: "Coordinator", incidentId: incident.storage_id, ...options });
+        }, { agent: "Coordinator", incidentId: incident.storage_id, tokenBudget: 384, ...options });
         const text = response.text;
         const result = extractAndParseJSON(text);
         console.log(`[COORDINATOR] AI Routing Decision: ${result.target_agent} (confidence: ${result.confidence})`);
@@ -123,7 +121,7 @@ function getFallbackRouting(incident: Incident): RoutingDecision {
     return { target_agent: target, confidence: 0.8, reasoning };
 }
 
-export async function routeSignal(incident: Incident, options?: Pick<GeminiOptions, "signal" | "onAttempt">) {
+export async function routeSignal(incident: Incident, options?: GeminiRunOptions) {
     const routed = process.env.GEMINI_API_KEY ? await routeWithAI(incident, options) : null;
     return routed ?? getFallbackRouting(incident);
 }
@@ -131,7 +129,7 @@ export async function routeSignal(incident: Incident, options?: Pick<GeminiOptio
 /**
  * Parses user command directive to update internal state.
  */
-async function parseDirective(incident: Incident): Promise<{ command_intent: string, reasoning_trace: string }> {
+async function parseDirective(incident: Incident, options?: GeminiRunOptions): Promise<{ command_intent: string, reasoning_trace: string }> {
     if (!process.env.GEMINI_API_KEY) {
         throw new Error("GEMINI_API_KEY missing. Cannot parse directive.");
     }
@@ -147,12 +145,11 @@ async function parseDirective(incident: Incident): Promise<{ command_intent: str
 
     try {
         const response = await generateGemini({
-            model: MODELS.COORDINATOR,
             contents: [{ text: prompt }],
             config: {
                 responseMimeType: "application/json"
             }
-        }, { agent: "Coordinator", incidentId: incident.storage_id });
+        }, { agent: "Coordinator", incidentId: incident.storage_id, ...options });
         const text = response.text;
         const result = extractAndParseJSON(text);
         return {
@@ -168,7 +165,7 @@ async function parseDirective(incident: Incident): Promise<{ command_intent: str
 }
 
 // The Coordinator Agent acts as the "Traffic Cop"
-export async function coordinateIncident(incident: Incident): Promise<Incident> {
+export async function coordinateIncident(incident: Incident, options?: GeminiRunOptions): Promise<Incident> {
     console.log(`[COORDINATOR] ========================================`);
     console.log(`[COORDINATOR] Received incident ${incident.id} of type ${incident.type || "UNKNOWN"}`);
 
@@ -178,7 +175,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
     // For Dual Analysis: Handle directive parsing separately if context exists
     let directiveResult: { command_intent: string, reasoning_trace: string } | null = null;
     if (incident.transcript_context && process.env.GEMINI_API_KEY) {
-        directiveResult = await parseDirective(incident);
+        directiveResult = await parseDirective(incident, options);
         // Inject context into description so specialists see it
         incident.mission_context = `[USER CONTEXT]: ${incident.transcript_context}\n${incident.mission_context || ""}`;
     }
@@ -242,7 +239,6 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                         `;
 
                     const response = await generateGemini({
-                        model: MODELS.COORDINATOR,
                         contents: [{ text: textCommandPrompt }],
                         config: {
                             responseMimeType: "application/json",
@@ -264,7 +260,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                                 }
                             }
                         }
-                    }, { agent: "Coordinator", incidentId: incident.storage_id });
+                    }, { agent: "Coordinator", incidentId: incident.storage_id, ...options });
                     const text = response.text;
                     const result = extractAndParseJSON(text);
                     processedIncident = {
@@ -304,7 +300,6 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                      `;
 
                     const response = await generateGemini({
-                        model: MODELS.TRIAGE,
                         contents: [
                             { text: commandPrompt },
                             { inlineData: { mimeType: "audio/webm", data: incident.raw_input.split(',')[1] } }
@@ -329,7 +324,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                                 }
                             }
                         }
-                    }, { agent: "Coordinator", incidentId: incident.storage_id });
+                    }, { agent: "Coordinator", incidentId: incident.storage_id, ...options });
                     const text = response.text;
                     const result = extractAndParseJSON(text);
                     processedIncident = {
@@ -350,7 +345,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
 
             // Try AI routing first (unless in simulation mode)
             if (process.env.GEMINI_API_KEY) {
-                routingDecision = await routeWithAI(incident);
+                routingDecision = await routeWithAI(incident, options);
                 if (routingDecision?.model_id) processedIncident.model_id = routingDecision.model_id;
             }
 
@@ -365,16 +360,16 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
             // Dispatch to the appropriate agent based on AI decision
             if (routingDecision.target_agent === "TRIAGE") {
                 routingTrace += "Routing to Triage Agent... ";
-                const triageResult = await triageIncident(incident);
+                const triageResult = await triageIncident(incident, undefined, options);
                 processedIncident = { ...processedIncident, ...triageResult };
             } else if (routingDecision.target_agent === "SURVEILLANCE") {
                 routingTrace += "Routing to Surveillance Agent... ";
-                const surveillanceResult = await analyzeSurveillance(incident);
+                const surveillanceResult = await analyzeSurveillance(incident, undefined, options);
                 processedIncident = { ...processedIncident, ...surveillanceResult };
             } else if (routingDecision.target_agent === "LOGISTICS") {
                 // Direct logistics routing (rare case)
                 routingTrace += "Routing directly to Logistics Agent... ";
-                const logisticsResult = await import("./logistics").then(m => m.manageLogistics(incident));
+                const logisticsResult = await import("./logistics").then(m => m.manageLogistics(incident, undefined, options));
                 processedIncident = { ...processedIncident, ...logisticsResult };
             }
 
@@ -405,7 +400,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                     ...processedIncident,
                     type: "VIDEO",  // Hint to agent
                     mission_context: `[COMMAND]: ${intent}\n${processedIncident.mission_context || ""}`
-                });
+                }, undefined, options);
 
                 const existingTrace = processedIncident.reasoning_trace || "";
                 processedIncident = {
@@ -423,7 +418,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                     ...processedIncident,
                     type: "AUDIO",  // Hint to agent
                     mission_context: `[COMMAND]: ${intent}\n${processedIncident.mission_context || ""}`
-                });
+                }, undefined, options);
 
                 const existingTrace = processedIncident.reasoning_trace || "";
                 processedIncident = {
@@ -448,7 +443,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
 
         if (shouldRouteToLogistics) {
             routingTrace += " Initiating Logistics/System Update... ";
-            const logisticsResult = await import("./logistics").then(m => m.manageLogistics(processedIncident));
+            const logisticsResult = await import("./logistics").then(m => m.manageLogistics(processedIncident, undefined, options));
             processedIncident = { ...processedIncident, ...logisticsResult };
         } else {
             routingTrace += "Standard severity. Logistics stand-by. ";

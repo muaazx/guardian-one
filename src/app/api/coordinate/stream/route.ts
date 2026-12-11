@@ -5,6 +5,7 @@ import { triageIncident } from "@/agents/triage";
 import { saveStreamAssessment } from "@/lib/demo-database";
 import type { GeminiAttempt } from "@/lib/gemini-client";
 import type { Incident } from "@/lib/types";
+import { authorizeOperation } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
 
@@ -16,17 +17,22 @@ function manualTriage(incident: Incident): Partial<Incident> {
     };
 }
 
-export function GET() {
+export async function GET(request: Request) {
+    const denied = await authorizeOperation(request);
+    if (denied) return denied;
     return Response.json({ status: process.env.GEMINI_API_KEY ? "CONFIGURED" : "SIMULATION_MODE" });
 }
 
 export async function POST(request: Request) {
+    const denied = await authorizeOperation(request);
+    if (denied) return denied;
     const incident: Incident | null = await request.json().catch(() => null);
     if (!incident || typeof incident.raw_input !== "string" || typeof incident.id !== "string") {
         return Response.json({ error: "Invalid incident." }, { status: 400 });
     }
 
     const encoder = new TextEncoder();
+    const groundingPolicy = { disabled: incident.skip_search_grounding === true };
     const stream = new ReadableStream({
         async start(controller) {
             const emit = (event: object) => {
@@ -35,6 +41,7 @@ export async function POST(request: Request) {
             const thought = (content: string) => emit({ type: "thought", content });
             const observe = (agent: string) => ({
                 signal: request.signal,
+                groundingPolicy,
                 onAttempt: (attempt: GeminiAttempt) => {
                     emit({ type: "model_attempt", agent, ...attempt });
                     if (!attempt.error_code) {

@@ -99,7 +99,7 @@
 
 /* Google Maps Container Override */
 .gm-style {
-  background: #09090b !important;
+  background: #182329;
   font-family: inherit;
 }
 
@@ -129,18 +129,6 @@
 /* Hide default close button, we style our own */
 .gm-style-iw-chr button {
   display: none !important;
-}
-
-/* Google Maps Controls */
-.gm-style .gm-style-cc,
-.gm-style .gmnoprint {
-  opacity: 0.3;
-  transition: opacity 0.3s ease;
-}
-
-.gm-style .gm-style-cc:hover,
-.gm-style .gmnoprint:hover {
-  opacity: 0.7;
 }
 
 /* -------------------------------------------------------------------------- */

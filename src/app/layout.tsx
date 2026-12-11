@@ -1,5 +1,6 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import { PROJECT_TAGLINE } from "@/lib/constants";
+import { SimulationController } from "@/components/SimulationController";
 import "./globals.css";
 
 
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
+        <SimulationController />
         {children}
       </body>
     </html>

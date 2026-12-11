@@ -1,10 +1,13 @@
 import { incidentChanges, type DemoWrite } from "@/lib/demo-data";
 import { serverDatabase } from "@/lib/demo-database";
+import { authorizeOperation } from "@/lib/supabase-server";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const validId = (value: unknown) => typeof value === "string" && uuid.test(value);
 
 export async function POST(request: Request) {
+    const denied = await authorizeOperation(request);
+    if (denied) return denied;
     const db = serverDatabase();
     if (!db) return Response.json({ error: "Supabase is not configured." }, { status: 503 });
 
@@ -47,7 +50,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid demo update." }, { status: 400 });
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+    const denied = await authorizeOperation(request);
+    if (denied) return denied;
     const db = serverDatabase();
     if (!db) return Response.json({ error: "Supabase is not configured." }, { status: 503 });
     const { error } = await db.from("incidents").delete().not("id", "is", null);

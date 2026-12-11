@@ -1,19 +1,20 @@
 "use client";
 
-import { useDisasterSimulation } from "@/hooks/useDisasterSimulation";
-import { useDemoRealtime } from "@/hooks/useDemoRealtime";
 import { SignalFeed } from "@/components/SignalFeed";
 import { ReasoningLog } from "@/components/ReasoningLog";
 
 import { useSimulationStore } from "@/lib/store";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertCircle, FileText, Download, Trash2 } from "lucide-react";
+import { AlertCircle, FileText, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { MissionReportModal } from "@/components/MissionReportModal";
 import { PROJECT_TAGLINE } from "@/lib/constants";
-import { resetSharedDemo } from "@/lib/demo-sync";
+import { resetSharedDemo, settleDemoWrites } from "@/lib/demo-sync";
+import { OperatorControls } from "@/components/OperatorControls";
+import { requestOperation } from "@/lib/coordinate-request";
+import type { MissionReport } from "@/lib/types";
 
 const TacticalMap = dynamic(() => import("@/components/TacticalMap").then(mod => mod.TacticalMap), { ssr: false });
 
@@ -21,13 +22,13 @@ const TacticalMap = dynamic(() => import("@/components/TacticalMap").then(mod =>
 
 function DashboardCard({ children, className, title, icon }: { children: React.ReactNode, className?: string, title?: string, icon?: React.ReactNode }) {
   return (
-    <div className={`glass-panel rounded-xl flex flex-col overflow-hidden relative ${className}`}>
+    <div className={`glass-panel relative flex flex-col overflow-hidden rounded-xl border border-zinc-700 ${className}`}>
       {/* Card Header (Optional) */}
       {title && (
-        <div className="h-10 border-b border-white/5 bg-white/5 px-4 flex items-center justify-between shrink-0">
+        <div className="h-10 border-b border-zinc-700 bg-zinc-800/55 px-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-zinc-400">
             {icon}
-            <span className="text-[10px] font-mono tracking-widest uppercase font-bold">{title}</span>
+            <span className="text-[11px] text-zinc-200 font-mono tracking-widest uppercase font-bold">{title}</span>
           </div>
           {/* Decorative dots */}
           <div className="flex gap-1.5">
@@ -44,27 +45,14 @@ function DashboardCard({ children, className, title, icon }: { children: React.R
   );
 }
 
-function StatCard({ label, value, colorClass, iconColorClass }: { label: string, value: number, colorClass: string, iconColorClass: string }) {
-  return (
-    <div className="glass-panel px-4 py-3 rounded-lg flex items-center justify-between">
-      <div className="flex items-center gap-3">
-        <div className={`w-2 h-2 rounded-full ${iconColorClass} animate-pulse`} />
-        <span className="text-[10px] font-mono text-zinc-400 tracking-wider">{label}</span>
-      </div>
-      <span className={`text-xl font-bold font-mono ${colorClass}`}>{value}</span>
-    </div>
-  );
-}
-
-export default function ResponderView() {
-  useDemoRealtime();
-  const { time, isPlaying } = useDisasterSimulation();
+export default function CommandDashboard() {
   const [isResetting, setIsResetting] = useState(false);
   const {
+    time,
+    isPlaying,
     setIsPlaying,
     incidents,
     notification,
-    setIsMicAuthorized,
     showNotification,
     isMissionComplete,
     logs,
@@ -72,8 +60,7 @@ export default function ResponderView() {
     report,
     setIsReportOpen,
     isGeneratingReport,
-    setIsGeneratingReport,
-    setIsMissionComplete
+    setIsGeneratingReport
   } = useSimulationStore();
 
   const handleGenerateReport = async () => {
@@ -82,9 +69,8 @@ export default function ResponderView() {
     showNotification("Preparing mission report...", "info");
 
     try {
-      // Dynamic import of server action if needed, or direct call
-      const { generateMissionReport } = await import("@/agents/reporter");
-      const generatedReport = await generateMissionReport(incidents, logs);
+      await settleDemoWrites();
+      const generatedReport = await requestOperation<MissionReport>("report", { incidents, logs });
       if (!useSimulationStore.getState().isMissionComplete) return;
       setReport(generatedReport);
       setIsReportOpen(true);
@@ -110,49 +96,15 @@ export default function ResponderView() {
     }
   };
 
-  // Initial system checks and warm-up
-  useEffect(() => {
-    const checkMic = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        setIsMicAuthorized(true);
-        stream.getTracks().forEach(track => track.stop());
-      } catch (err) {
-        console.warn("[COMMANDER] Mic permission denied:", err);
-        setIsMicAuthorized(false);
-        showNotification("Microphone access denied. Voice commands disabled.", "error");
-      }
-    };
-
-    const warmUpGemini = async () => {
-      console.log("[SYSTEM] Warming up GUARDIAN ONE AI Core...");
-      try {
-        // We call our new GET handler to initialize the AI client and warm up model cache
-        const res = await fetch("/api/coordinate/stream");
-        const data = await res.json();
-        console.log(`[SYSTEM] AI Core Status: ${data.status}`);
-      } catch (e) {
-        console.warn("[SYSTEM] AI Warmup skipped or failed.");
-      }
-    };
-
-    checkMic();
-    warmUpGemini();
-  }, [setIsMicAuthorized, showNotification]);
-
-  // Calculate stats
-  const criticalCount = incidents.filter(i => i.priority === "CRITICAL").length;
-  const highCount = incidents.filter(i => i.priority === "HIGH").length;
-
   return (
     <>
-      <main className="dashboard-content h-screen w-screen bg-[#050505] text-zinc-100 flex flex-col overflow-hidden font-sans selection:bg-emerald-500/30">
+      <main className="dashboard-content flex min-h-dvh w-full flex-col bg-[#090d10] font-sans text-zinc-100 selection:bg-emerald-500/30 lg:h-dvh lg:overflow-hidden">
         {/* ... background and header ... */}
         <div className="fixed top-[-20%] left-[-10%] w-[50%] h-[50%] bg-emerald-900/10 blur-[120px] rounded-full pointer-events-none z-0" />
         <div className="fixed bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-cyan-900/10 blur-[120px] rounded-full pointer-events-none z-0" />
 
-        <header className="h-16 shrink-0 border-b border-white/5 bg-[#050505]/80 backdrop-blur-md z-50 flex items-center justify-between px-6">
-          {/* ... branding and controls ... */}
+        <header className="z-50 shrink-0 border-b border-zinc-700 bg-[#0c1216]/95 px-4 py-3 backdrop-blur-md md:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <div className="relative w-10 h-10 flex items-center justify-center">
               <div className="absolute inset-0 bg-gradient-to-tr from-emerald-500/20 to-cyan-500/20 rounded-lg border border-white/10 rotate-45"></div>
@@ -162,13 +114,15 @@ export default function ResponderView() {
             <div>
               <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-3">
                 GUARDIAN ONE
-                <span className="px-1.5 py-0.5 rounded text-[9px] bg-white/10 text-zinc-400 font-mono border border-white/5">V2.0-ALPHA</span>
               </h1>
-              <p className="text-[10px] text-zinc-500 font-mono tracking-wide">{PROJECT_TAGLINE}</p>
+              <p className="text-xs text-zinc-300 font-mono tracking-wide">{PROJECT_TAGLINE}</p>
             </div>
           </div>
 
-          <div className="hidden md:flex items-center gap-6">
+            <OperatorControls current="command" />
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-3 sm:gap-3">
 
             {/* REPORT GENERATION BUTTON - Only visible when complete */}
             <AnimatePresence>
@@ -207,13 +161,9 @@ export default function ResponderView() {
             </AnimatePresence>
 
             <button
-              disabled={isResetting}
+              disabled={isResetting || isMissionComplete}
               onClick={() => {
-                if (!isPlaying) {
-                  // Starting new simulation - reset state
-                  setReport(null);
-                  setIsMissionComplete(false);
-                } else {
+                if (isPlaying) {
                   // STOPPING: Reset any ANALYZING incidents back to PENDING so they can resume later
                   const analyzingIncidents = incidents.filter(i => i.status === "ANALYZING");
                   analyzingIncidents.forEach(inc => {
@@ -223,7 +173,7 @@ export default function ResponderView() {
                 setIsPlaying(!isPlaying);
               }}
               className={cn(
-                "group relative px-6 py-2 rounded-full font-mono text-xs font-bold tracking-widest transition-all duration-500 overflow-hidden border",
+                "group relative px-6 py-2 rounded-full font-mono text-xs font-bold tracking-widest transition-all duration-500 overflow-hidden border disabled:opacity-60",
                 isPlaying ? "border-red-500/30 text-red-400 hover:bg-red-500/10" : "border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
               )}
             >
@@ -236,7 +186,7 @@ export default function ResponderView() {
                 ) : (
                   <>
                     <span className="w-0 h-0 border-t-[4px] border-t-transparent border-l-[6px] border-l-emerald-500 border-b-[4px] border-b-transparent ml-1" />
-                    INITIALIZE
+                    {isMissionComplete ? "MISSION COMPLETE" : time > 0 ? "RESUME" : "INITIALIZE"}
                   </>
                 )}
               </span>
@@ -245,15 +195,15 @@ export default function ResponderView() {
             <button
               onClick={handleResetDemo}
               disabled={isResetting}
-              className="group relative px-3 py-2 rounded-lg font-mono text-xs font-bold tracking-widest transition-all duration-500 overflow-hidden border border-red-900/30 hover:border-red-500/50 text-red-500/50 hover:text-red-400 hover:bg-red-500/5 flex items-center gap-2"
+              className="flex items-center gap-2 rounded-lg border border-red-400/45 px-3 py-2 font-mono text-xs font-bold text-red-200 hover:bg-red-500/10"
               title="Reset Demo"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span className="text-[9px]">{isResetting ? "RESETTING..." : "RESET DEMO"}</span>
             </button>
 
-            <div className="flex flex-col items-end">
-              <span className="text-[9px] text-zinc-600 font-mono uppercase tracking-widest leading-none mb-1">Status: OK</span>
+            <div className="ml-auto flex flex-col items-end">
+              <span className="mb-1 font-mono text-[10px] uppercase tracking-widest leading-none text-zinc-300">Mission time</span>
               <span className="font-mono text-2xl text-zinc-200 tabular-nums leading-none">
                 T+{String(Math.floor(time / 60)).padStart(2, '0')}:{String(time % 60).padStart(2, '0')}
               </span>
@@ -262,15 +212,15 @@ export default function ResponderView() {
         </header>
 
         {/* Main Layout - FIXED height grid, no page scroll */}
-        <div className="flex-1 p-4 md:p-6 min-h-0 overflow-hidden relative z-10">
-          <div className="h-full w-full max-w-[1920px] mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6">
-            <section className="md:col-span-3 flex flex-col gap-4 order-2 md:order-1 min-h-0 overflow-hidden">
+        <div className="relative z-10 min-h-0 flex-1 p-3 lg:overflow-hidden xl:p-5">
+          <div className="mx-auto grid w-full max-w-[1920px] min-w-0 grid-cols-1 gap-3 lg:h-full lg:grid-cols-[minmax(235px,1fr)_minmax(0,2fr)_minmax(255px,1fr)] xl:gap-4">
+            <section className="order-2 flex h-[31rem] min-w-0 flex-col overflow-hidden lg:order-1 lg:h-full lg:min-h-0">
               <DashboardCard title="INCOMING SIGNALS" className="flex-1 min-h-0 overflow-hidden"><SignalFeed className="h-full" /></DashboardCard>
             </section>
-            <section className="md:col-span-6 flex flex-col order-1 md:order-2 min-h-0 overflow-hidden">
-              <DashboardCard className="flex-1 rounded-none border-emerald-500/20 min-h-0"><TacticalMap className="h-full" /></DashboardCard>
+            <section className="order-1 flex h-[52dvh] min-h-72 min-w-0 flex-col overflow-hidden lg:order-2 lg:h-full lg:min-h-0">
+              <DashboardCard className="min-h-0 flex-1"><TacticalMap className="h-full" /></DashboardCard>
             </section>
-            <section className="md:col-span-3 flex flex-col order-3 md:order-3 min-h-0 overflow-hidden">
+            <section className="order-3 flex h-[34rem] min-h-0 min-w-0 flex-col overflow-hidden lg:h-full">
               <DashboardCard title="SYSTEM REASONING" className="flex-1 min-h-0 overflow-hidden"><ReasoningLog className="h-full" /></DashboardCard>
             </section>
           </div>

@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect } from "react";
-import { createClient } from "@supabase/supabase-js";
 import { toIncident, type IncidentRow } from "@/lib/demo-data";
-import { demoKey, demoRefreshEvent, demoRevision, demoUrl, settleDemoWrites } from "@/lib/demo-sync";
+import { demoRefreshEvent, demoRevision, settleDemoWrites } from "@/lib/demo-sync";
 import { useSimulationStore } from "@/lib/store";
+import { browserSupabase } from "@/lib/supabase-browser";
 
 export function useDemoRealtime() {
     useEffect(() => {
-        if (!demoUrl || !demoKey) return;
-        const db = createClient(demoUrl, demoKey, { auth: { autoRefreshToken: false, persistSession: false } });
+        const configured = browserSupabase();
+        if (!configured) return;
+        const db = configured;
         let active = true;
         let reading = false;
         let needsRefresh = false;
@@ -36,7 +37,7 @@ export function useDemoRealtime() {
 
                     const incidents = incidentsResult.data.map(toIncident);
                     const ids = new Set(incidentsResult.data.map(row => row.id));
-                    const wasReset = [...knownIds].some(id => !ids.has(id));
+                    const wasReset = knownIds.size > 0 && [...knownIds].every(id => !ids.has(id));
                     knownIds = ids;
                     if (wasReset) useSimulationStore.getState().resetSimulation();
 
