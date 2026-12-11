@@ -1,439 +1,155 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback, useRef } from "react";
-import { APIProvider, Map, AdvancedMarker, InfoWindow, useMap } from "@vis.gl/react-google-maps";
+import { APILoadingStatus, APIProvider, AdvancedMarker, InfoWindow, Map, useApiLoadingStatus, useMap } from "@vis.gl/react-google-maps";
+import { Activity, ArrowUpRight, AudioLines, CheckCircle2, FileText, MapPin, ShieldAlert, Video } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+import { dispatchedTeams, hasMapLocation, incidentTitle, priorityLabels, teamLabel, verificationLabel } from "@/lib/incident-display";
 import { useSimulationStore } from "@/lib/store";
-import { type Incident } from "@/lib/types";
-import { AnimatePresence, motion } from "framer-motion";
+import { cn } from "@/lib/utils";
+import type { Incident } from "@/lib/types";
 
-// Priority color mapping (Hex values)
-const PRIORITY_COLORS = {
-    CRITICAL: "#ef4444", // Red 500
-    HIGH: "#f97316",    // Orange 500
-    MEDIUM: "#eab308",  // Yellow 500
-    LOW: "#22c55e",     // Green 500
-    DEFAULT: "#06b6d4"  // Cyan 500
+const scenarioCenter = { lat: 40.7128, lng: -74.006 };
+const markerTones = {
+    CRITICAL: "bg-red-600",
+    HIGH: "bg-amber-600",
+    MEDIUM: "bg-blue-600",
+    LOW: "bg-teal-700",
 };
 
-function hasMapLocation(incident: Incident | undefined): incident is Incident {
-    const location = incident?.location;
-    return !!location && Number.isFinite(location.lat) && Number.isFinite(location.lng)
-        && (location.lat !== 0 || location.lng !== 0) && !incident.manual_trace_required;
-}
-
-// Map Controller component for auto-flying to incidents
-function MapController({ incidents }: { incidents: Incident[] }) {
-    const { focusedIncidentId, spotlightId } = useSimulationStore();
+function CameraFocus({ target }: { target?: Incident }) {
     const map = useMap();
-    const animationFrameRef = useRef<number | null>(null);
+    const latitude = target?.location.lat;
+    const longitude = target?.location.lng;
 
-    // Cinematic 3D Fly-To Animation
-    const cinematicFlyTo = useCallback((targetLat: number, targetLng: number, targetZoom: number) => {
-        if (!map) return;
-
-        // Cancel existing
-        if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-
-        const startCenter = map.getCenter();
-        const startZoom = map.getZoom() || 13;
-        const startTilt = map.getTilt() || 0;
-
-        if (!startCenter || !Number.isFinite(targetLat) || !Number.isFinite(targetLng)) {
-            map.moveCamera({ center: { lat: targetLat, lng: targetLng }, zoom: targetZoom });
-            return;
-        }
-
-        const startLat = startCenter.lat();
-        const startLng = startCenter.lng();
-
-        // Animation Configuration
+    useEffect(() => {
+        if (!map || latitude === undefined || longitude === undefined) return;
+        const center = { lat: latitude, lng: longitude };
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            map.moveCamera({ center: { lat: targetLat, lng: targetLng }, zoom: targetZoom, tilt: 0 });
-            return;
+            map.moveCamera({ center, zoom: 13, tilt: 0 });
+        } else {
+            map.panTo(center);
+            map.setZoom(13);
         }
-        const duration = 1500;
-        const startTime = performance.now();
-
-        // Target 3D Orientation
-        const targetTilt = 20;
-        const targetHeading = 0; // Reset heading North
-
-        // Flight Arc Configuration
-        const dist = Math.sqrt(Math.pow(startLat - targetLat, 2) + Math.pow(startLng - targetLng, 2));
-        const isLongHaul = dist > 1.0;
-        const minFlightZoom = isLongHaul ? 4.5 : Math.min(startZoom, targetZoom) - 2;
-
-        const easeInOutCubic = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-
-        const animate = (currentTime: number) => {
-            const elapsed = currentTime - startTime;
-            const progress = Math.min(elapsed / duration, 1);
-            const eased = easeInOutCubic(progress);
-
-            // Interpolate Position
-            const currentLat = startLat + (targetLat - startLat) * eased;
-            const currentLng = startLng + (targetLng - startLng) * eased;
-
-            // Interpolate Zoom with Parabolic Arc
-            let currentZoom;
-            if (progress < 0.5) {
-                // Outward phase: Start -> Min
-                const outProgress = easeInOutCubic(progress * 2);
-                currentZoom = startZoom + (minFlightZoom - startZoom) * outProgress;
-            } else {
-                // Inward phase: Min -> Target
-                const inProgress = easeInOutCubic((progress - 0.5) * 2);
-                currentZoom = minFlightZoom + (targetZoom - minFlightZoom) * inProgress;
-            }
-
-            // Interpolate Tilt: Top-down (0) -> Angled (45)
-            let currentTilt;
-            if (progress < 0.7) {
-                // Flatten to look straight down during travel
-                currentTilt = startTilt * (1 - (progress / 0.7));
-            } else {
-                // Tilt up as we arrive
-                const tiltProgress = (progress - 0.7) / 0.3;
-                currentTilt = targetTilt * tiltProgress;
-            }
-
-            // Execute Move
-            map.moveCamera({
-                center: { lat: currentLat, lng: currentLng },
-                zoom: currentZoom,
-                tilt: currentTilt,
-                heading: targetHeading
-            });
-
-            if (progress < 1) {
-                animationFrameRef.current = requestAnimationFrame(animate);
-            } else {
-                animationFrameRef.current = null;
-            }
-        };
-
-        animationFrameRef.current = requestAnimationFrame(animate);
-    }, [map]);
-
-    // Cleanup
-    useEffect(() => {
-        return () => {
-            if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-        };
-    }, []);
-
-    // 1. Auto-fly to new COMPLETED incidents (Legacy behavior) -> DISABLED per user request
-    // The map should ONLY move if:
-    // A) The system is actively analyzing something (Spotlight)
-    // B) The user manually clicked something (Focus)
-    // We do NOT want it jumping around just because a new pin dropped.
-
-
-    // 2. Fly to SPOTLIGHT (Analyzing) incident - ONLY when spotlightId CHANGES
-    const lastSpotlightFlyId = useRef<string | null>(null);
-    useEffect(() => {
-        if (!map || !spotlightId) {
-            lastSpotlightFlyId.current = null; // Reset when spotlight clears
-            return;
-        }
-
-        // Only fly if this is a NEW spotlight (not a re-render from incidents changing)
-        if (lastSpotlightFlyId.current === spotlightId) return;
-
-        const incident = incidents.find(i => i.id === spotlightId);
-        if (hasMapLocation(incident)) {
-            cinematicFlyTo(incident.location.lat, incident.location.lng, 15);
-            lastSpotlightFlyId.current = spotlightId;
-        }
-    }, [spotlightId, map, cinematicFlyTo, incidents]);
-
-    // 3. Fly to Manual FOCUSED incident - Highest Priority (User Override)
-    // IMPORTANT: Track the last focused ID to prevent re-animation when incidents array updates
-    const lastFocusedFlyId = useRef<string | null>(null);
-    useEffect(() => {
-        if (!map || !focusedIncidentId) {
-            lastFocusedFlyId.current = null; // Reset when focus clears
-            return;
-        }
-
-        // Only fly if this is a NEW focus (not a re-render from incidents changing)
-        if (lastFocusedFlyId.current === focusedIncidentId) return;
-
-        const incident = incidents.find(i => i.id === focusedIncidentId);
-        if (incident?.location?.lat && incident?.location?.lng) {
-            cinematicFlyTo(incident.location.lat, incident.location.lng, 18);
-            lastFocusedFlyId.current = focusedIncidentId;
-        }
-    }, [focusedIncidentId, incidents, map, cinematicFlyTo]);
+    }, [map, target?.id, latitude, longitude]);
 
     return null;
 }
 
-
-// Marker content component
-function MarkerContent({ incident }: { incident: Incident }) {
-    const isAnalyzing = incident.status === "PENDING";
-    const isSignalLost = incident.manual_trace_required;
-    const color = PRIORITY_COLORS[incident.priority as keyof typeof PRIORITY_COLORS] || PRIORITY_COLORS.DEFAULT;
-
-    // We enhance brightness here to counteract the parent map filter
-    const markerStyle = {
-        filter: "brightness(1.5) contrast(1.2)"
-    };
-
-    if (isSignalLost) {
-        return (
-            <div className="relative flex items-center justify-center w-10 h-10" style={markerStyle}>
-                {/* Warning Ripple */}
-                <div className="absolute inset-[-12px] border border-amber-500/30 rounded-full animate-ping-slow"></div>
-                <div className="absolute inset-[-6px] border border-amber-500/50 rounded-full animate-pulse border-dashed"></div>
-
-                {/* Unconfirmed/Question Mark Icon */}
-                <div className="w-8 h-8 flex items-center justify-center bg-zinc-950/90 border border-amber-500 text-amber-500 rounded-full shadow-[0_0_15px_rgba(245,158,11,0.5)] z-20 backdrop-blur-sm">
-                    <span className="font-mono font-bold text-lg">?</span>
-                </div>
-
-                {/* Label */}
-                <span className="absolute -bottom-6 text-[9px] font-mono font-bold text-amber-500 bg-black/90 px-1.5 py-0.5 rounded border border-amber-500/30 whitespace-nowrap z-20 uppercase tracking-wider">
-                    UNCONFIRMED
-                </span>
-            </div>
-        );
-    }
+function ApprovalBanner({ incident }: { incident: Incident }) {
+    const time = useSimulationStore(state => state.time);
+    const update = useSimulationStore(state => state.updateIncident);
+    const secondsLeft = incident.auth_timeout_at === undefined ? null : Math.max(0, Math.ceil(incident.auth_timeout_at - time));
+    const team = teamLabel(incident.required_asset);
 
     return (
-        <div className="relative flex items-center justify-center w-10 h-10 group" style={markerStyle}>
-            {/* Outer Ring / Ripple */}
-            {isAnalyzing ? (
-                <>
-                    <div className="absolute inset-0 border border-cyan-500/50 rounded-full animate-radar-spin border-dashed"></div>
-                    <div className="absolute inset-0 bg-cyan-500/10 rounded-full animate-pulse"></div>
-                </>
-            ) : incident.priority === "CRITICAL" ? (
-                <>
-                    <div className="absolute inset-[-12px] bg-red-500/20 rounded-full animate-ping-slow"></div>
-                    <div className="absolute inset-[-6px] border border-red-500/50 rounded-full animate-pulse-fast"></div>
-                </>
-            ) : null}
-
-            {/* Core Dot */}
-            <div
-                className="w-3 h-3 rounded-full border border-white/20 shadow-[0_0_10px_rgba(0,0,0,0.5)] z-10 transition-transform duration-300 hover:scale-125"
-                style={{ backgroundColor: color, boxShadow: `0 0 12px ${color}` }}
-            />
-
-            {/* Label (Optional - small ID) */}
-            <span className="absolute -bottom-5 text-[8px] font-mono font-bold text-white/70 bg-black/60 px-1 rounded backdrop-blur-sm whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity">
-                {incident.id}
-            </span>
+        <div className="panel pointer-events-auto flex flex-wrap items-center gap-3 border-amber-200 bg-amber-50 p-3 sm:p-3.5" role="region" aria-label="Protocol Zero approval">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800"><ShieldAlert className="size-5" /></span>
+            <div className="min-w-[8rem] flex-1">
+                <h2 className="text-sm font-extrabold">Approval Needed{team ? ` · ${team}` : ""}</h2>
+                <p className="mt-0.5 text-xs text-amber-950">{incidentTitle(incident.id, incident.category)}{secondsLeft !== null && ` · ${secondsLeft}s remaining`}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="ui-button ui-primary px-2.5 text-xs" onClick={() => update(incident.id, { auth_status: "APPROVED" })}><CheckCircle2 className="size-4" /> Approve Dispatch</button>
+                <button type="button" className="ui-button border-amber-200 px-2.5 text-xs" onClick={() => update(incident.id, { auth_status: "DENIED" })}>Decline</button>
+            </div>
         </div>
     );
 }
 
-function TacticalMarker({ incident, onSelect, isSelected }: {
-    incident: Incident;
-    onSelect: (id: string | null) => void;
-    isSelected: boolean;
-}) {
-    const handleClick = useCallback((e: google.maps.MapMouseEvent | any) => {
-        onSelect(isSelected ? null : incident.id);
-    }, [incident.id, isSelected, onSelect]);
-
+function MapUnavailable({ incident }: { incident?: Incident }) {
     return (
-        <>
-            <AdvancedMarker
-                position={{ lat: incident.location.lat || 0, lng: incident.location.lng || 0 }}
-                onClick={handleClick}
-            >
-                <MarkerContent incident={incident} />
-            </AdvancedMarker>
-
-            {isSelected && (
-                <InfoWindow
-                    position={{ lat: incident.location.lat || 0, lng: incident.location.lng || 0 }}
-                    onCloseClick={() => onSelect(null)}
-                    pixelOffset={[0, -25]}
-                >
-                    <div className="p-1 min-w-[200px] bg-zinc-950 text-white">
-                        {/* Header */}
-                        <div className="flex items-center justify-between border-b border-zinc-700/50 pb-2 mb-2">
-                            <span className="font-mono text-xs text-zinc-400">{incident.id}</span>
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${incident.priority === "CRITICAL" ? "bg-red-500/10 border-red-500/30 text-red-500" :
-                                incident.priority === "HIGH" ? "bg-orange-500/10 border-orange-500/30 text-orange-500" :
-                                    "bg-zinc-800 border-zinc-700 text-zinc-400"
-                                }`}>
-                                {incident.priority || "UNCATEGORIZED"}
-                            </span>
-                        </div>
-
-                        {/* Address / Location Target */}
-                        <div className="mb-2 pb-2 border-b border-zinc-700/50">
-                            <div className="flex items-start gap-1.5 text-zinc-300">
-                                <div className="mt-0.5 text-emerald-500">
-                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                                </div>
-                                <span className="text-[10px] font-mono leading-tight">
-                                    {incident.location?.address || `${incident.location.lat.toFixed(4)}, ${incident.location.lng.toFixed(4)}`}
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* Content */}
-                        <div className="space-y-1.5">
-                            <div className="flex justify-between items-center text-xs">
-                                <span className="text-zinc-500">TYPE</span>
-                                <span className="text-zinc-200 font-medium text-right">{incident.type}</span>
-                            </div>
-                            {incident.category && (
-                                <div className="flex justify-between items-center text-xs">
-                                    <span className="text-zinc-500">CAT</span>
-                                    <span className="text-zinc-200 font-medium text-right">{incident.category}</span>
-                                </div>
-                            )}
-                            {incident.people_safety && (
-                                <div className="flex justify-between items-center text-xs">
-                                    <span className="text-zinc-500">SAFETY</span>
-                                    <span className={`font-medium text-right ${incident.people_safety.includes("DANGER") ? "text-red-500 font-bold" : "text-zinc-200"}`}>
-                                        {incident.people_safety}
-                                    </span>
-                                </div>
-                            )}
-                            <div className="flex justify-between items-center text-xs">
-                                <span className="text-zinc-500">STATUS</span>
-                                <div className="flex items-center gap-1.5">
-                                    {incident.status === 'PENDING' && (
-                                        <div className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-pulse" />
-                                    )}
-                                    <span className={`font-mono font-medium ${incident.status === "PENDING" ? "text-cyan-400" : "text-emerald-400"
-                                        }`}>
-                                        {incident.status === "PENDING" ? "ANALYZING" : "TRIAGED"}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </InfoWindow>
-            )}
-        </>
+        <div className="grid h-full place-items-center px-4 py-12 text-center">
+            <div className="panel w-full max-w-xs space-y-2.5 p-5">
+                <MapPin className="mx-auto size-5 text-brand" />
+                <p className="font-heading text-sm font-bold">Interactive map unavailable</p>
+                <p className="text-xs leading-relaxed text-slate-600">Emergency reports and dispatch approvals are still available.</p>
+                {incident && (
+                    <a className="ui-button text-blue-700" href={`https://www.google.com/maps/search/?api=1&query=${incident.location.lat},${incident.location.lng}`} target="_blank" rel="noopener noreferrer">
+                        <ArrowUpRight className="size-4" /> Open in Google Maps
+                    </a>
+                )}
+            </div>
+        </div>
     );
 }
 
-export function TacticalMap({ className }: { className?: string }) {
-    const { incidents } = useSimulationStore();
-    const [isMounted, setIsMounted] = useState(false);
-    const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+function MapConnection({ incident, children }: { incident?: Incident; children: ReactNode }) {
+    const status = useApiLoadingStatus();
+    if (status === APILoadingStatus.AUTH_FAILURE || status === APILoadingStatus.FAILED) return <MapUnavailable incident={incident} />;
+    if (status !== APILoadingStatus.LOADED) return <p role="status" className="grid h-full place-items-center text-sm text-slate-700">Loading map…</p>;
+    return children;
+}
 
-    useEffect(() => {
-        setIsMounted(true);
-    }, []);
-
-    const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
+export function TacticalMap() {
+    const incidents = useSimulationStore(state => state.incidents);
+    const focused = useSimulationStore(state => state.focusedIncidentId);
+    const spotlight = useSimulationStore(state => state.spotlightId);
+    const focus = useSimulationStore(state => state.setFocusedIncidentId);
+    const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
     const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
-
-    const handleMapClick = () => {
-        setSelectedIncidentId(null);
-    };
-
-    if (!isMounted) {
-        return (
-            <div className={`flex flex-col items-center justify-center bg-zinc-950 border border-zinc-800 rounded-lg ${className}`}>
-                <div className="relative w-16 h-16 mb-4">
-                    <div className="absolute inset-0 border-4 border-zinc-800 rounded-full"></div>
-                    <div className="absolute inset-0 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
-                </div>
-                <span className="text-xs font-mono text-emerald-500 tracking-[0.2em] animate-pulse">
-                    INITIALIZING SATELLITE UPLINK...
-                </span>
-            </div>
-        );
-    }
-
-    if (!apiKey || !mapId) {
-        return (
-            <div className={`grid place-items-center bg-zinc-950 text-sm text-zinc-400 ${className ?? ""}`}>
-                Add a Google Maps API key and map ID to load the tactical map.
-            </div>
-        );
-    }
-
-    const firstWithLocation = incidents.find(hasMapLocation);
-    const center = firstWithLocation
-        ? { lat: firstWithLocation.location.lat, lng: firstWithLocation.location.lng }
-        : { lat: 40.7128, lng: -74.0060 };
-
-    const visibleIncidents = incidents.filter(incident => hasMapLocation(incident) && incident.status !== "PENDING");
+    const visible = incidents.filter(incident => hasMapLocation(incident) && !incident.manual_trace_required && (incident.status !== "PENDING" || incident.id === focused));
+    const selected = visible.find(incident => incident.id === focused);
+    const cameraTarget = selected ?? visible.find(incident => incident.id === spotlight);
+    const pending = incidents.find(incident => incident.auth_status === "PENDING");
+    const activeAlerts = incidents.filter(incident => incident.status !== "RESOLVED").length;
 
     return (
-        <div className={`relative h-full w-full rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950 shadow-2xl ${className}`}>
-
-            {/* --- TACTICAL OVERLAYS --- */}
-
-            {/* 1. Header Bar */}
-            <div className="absolute top-4 left-4 right-4 z-[400] flex justify-between items-start pointer-events-none">
-                <div className="glass-panel px-3 py-1.5 rounded-md flex items-center gap-3">
-                    <div className="flex items-center gap-2">
-                        <span className="relative flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                        </span>
-                        <span className="text-[10px] font-mono font-bold text-emerald-400 tracking-wider">LIVE FEED</span>
-                    </div>
-                </div>
-
-                <div className="glass-panel px-3 py-1.5 rounded-md">
-                    <span className="text-[10px] font-mono text-zinc-400 tracking-widest">
-                        SIGNALS: <span className="text-white font-bold">{incidents.length}</span>
-                    </span>
-                </div>
-            </div>
-
-            <div className="h-full w-full">
+        <div className="absolute inset-0 isolate overflow-hidden bg-[#e9f1ed]">
+            {apiKey && mapId ? (
                 <APIProvider apiKey={apiKey}>
-                    <Map
-                        defaultCenter={center}
-                        defaultZoom={11}
-                        minZoom={4}
-                        mapId={mapId}
-                        disableDefaultUI={true}
-                        zoomControl={true}
-                        clickableIcons={false}
-                        className="h-full w-full"
-                        gestureHandling="cooperative"
-                        colorScheme="DARK"
-                        renderingType="VECTOR"
-                        reuseMaps={true}
-                        defaultTilt={0}
-                        defaultHeading={0}
-                        onClick={handleMapClick}
-                    >
-                        <MapController incidents={incidents} />
-
-                        {visibleIncidents.map((incident) => (
-                            <TacticalMarker
-                                key={incident.id}
-                                incident={incident}
-                                onSelect={setSelectedIncidentId}
-                                isSelected={selectedIncidentId === incident.id}
-                            />
-                        ))}
-                    </Map>
+                    <MapConnection incident={cameraTarget ?? visible[0]}>
+                        <Map
+                            defaultCenter={scenarioCenter}
+                            defaultZoom={11}
+                            defaultTilt={0}
+                            mapId={mapId}
+                            colorScheme="LIGHT"
+                            renderingType="VECTOR"
+                            gestureHandling="cooperative"
+                            disableDefaultUI
+                            zoomControl
+                            onClick={() => focus(null)}
+                            className="h-full w-full"
+                        >
+                            <CameraFocus target={cameraTarget} />
+                            {visible.map(incident => {
+                                const Icon = incident.type === "AUDIO" ? AudioLines : incident.type === "VIDEO" ? Video : incident.requires_human_auth ? ShieldAlert : FileText;
+                                return (
+                                    <AdvancedMarker key={incident.id} position={incident.location} title={incidentTitle(incident.id, incident.category)}
+                                        onClick={() => focus(incident.id)} zIndex={incident.id === focused ? 10 : 1}>
+                                        <span className={cn("grid size-9 place-items-center rounded-full border-[2.5px] border-white text-white shadow-[0_3px_8px_#0f172a55]", incident.priority ? markerTones[incident.priority] : "bg-slate-600", incident.id === focused && "ring-2 ring-slate-900/25")}>
+                                            <Icon className="size-4" />
+                                        </span>
+                                    </AdvancedMarker>
+                                );
+                            })}
+                            {selected && (
+                                <InfoWindow position={selected.location} pixelOffset={[0, -30]} onClose={() => focus(null)}>
+                                    <div className="w-52 space-y-2 px-1 pb-2 text-slate-900">
+                                        <h3 className="text-sm leading-tight font-extrabold">{incidentTitle(selected.id, selected.category)}</h3>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {selected.priority && <span className={cn("pill", priorityLabels[selected.priority].tone)}>{priorityLabels[selected.priority].label}</span>}
+                                            <span className={cn("pill", verificationLabel(selected.verification_status).tone)}>{verificationLabel(selected.verification_status).label}</span>
+                                        </div>
+                                        <p className="flex items-start gap-1.5 text-xs leading-relaxed text-slate-600"><MapPin className="mt-0.5 size-3 shrink-0 text-brand" />{selected.extracted_address || selected.location.address || `${selected.location.lat.toFixed(4)}, ${selected.location.lng.toFixed(4)}`}</p>
+                                        {!!dispatchedTeams(selected.assigned_assets).length && <p className="text-xs font-semibold">Teams: {dispatchedTeams(selected.assigned_assets).join(", ")}</p>}
+                                    </div>
+                                </InfoWindow>
+                            )}
+                        </Map>
+                    </MapConnection>
                 </APIProvider>
+            ) : <MapUnavailable incident={cameraTarget ?? visible[0]} />}
+            <div className="panel pointer-events-none absolute top-4 left-4 flex items-center gap-2 rounded-full px-3 py-2 text-xs font-bold text-slate-700 shadow-panel sm:left-5">
+                <Activity className="size-4 text-brand" /> <span className="tabular-nums">{activeAlerts} {activeAlerts === 1 ? "Active Alert" : "Active Alerts"}</span>
             </div>
-
-            {/* 7. Corner HUD Elements */}
-            <svg className="absolute top-2 left-2 w-16 h-16 z-[360] opacity-50 pointer-events-none text-emerald-500/40" viewBox="0 0 100 100">
-                <path d="M 2 30 L 2 2 L 30 2" fill="none" stroke="currentColor" strokeWidth="2" />
-            </svg>
-            <svg className="absolute top-2 right-2 w-16 h-16 z-[360] opacity-50 pointer-events-none text-emerald-500/40" viewBox="0 0 100 100">
-                <path d="M 70 2 L 98 2 L 98 30" fill="none" stroke="currentColor" strokeWidth="2" />
-            </svg>
-            <svg className="absolute bottom-2 left-2 w-16 h-16 z-[360] opacity-50 pointer-events-none text-emerald-500/40" viewBox="0 0 100 100">
-                <path d="M 2 70 L 2 98 L 30 98" fill="none" stroke="currentColor" strokeWidth="2" />
-            </svg>
-            <svg className="absolute bottom-2 right-2 w-16 h-16 z-[360] opacity-50 pointer-events-none text-emerald-500/40" viewBox="0 0 100 100">
-                <path d="M 70 98 L 98 98 L 98 70" fill="none" stroke="currentColor" strokeWidth="2" />
-            </svg>
-
+            {selected && (
+                <a href={`https://www.google.com/maps/search/?api=1&query=${selected.location.lat},${selected.location.lng}`}
+                    target="_blank" rel="noopener noreferrer" className="ui-button absolute top-4 right-3 max-w-[50%] bg-white text-xs text-blue-700 shadow-panel sm:right-5">
+                    <ArrowUpRight className="size-3.5 shrink-0" /> Open in Google Maps
+                </a>
+            )}
+            {pending && <div className="pointer-events-none absolute right-14 bottom-8 left-3 sm:left-5"><ApprovalBanner incident={pending} /></div>}
         </div>
     );
 }

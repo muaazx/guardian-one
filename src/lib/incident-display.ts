@@ -1,0 +1,76 @@
+import type { Incident, Priority } from "./types";
+
+const seedTitles: Record<string, string> = {
+    "EVT-AUDIO-001": "Emergency call in New York City",
+    "EVT-VIDEO-001": "Street-level emergency in Seoul",
+    "EVT-VIDEO-002": "Coastal incident at Marine Drive",
+    "EVT-TEXT-001": "Dam breach at Oroville",
+    "EVT-BIO-002": "Hazardous spill on I-95",
+    "EVT-DAM-002": "Drone survey at Hoover Dam",
+    "EVT-AUDIO-002": "Emergency call in Ottawa",
+    "EVT-CYBER-003": "Water treatment safety alert",
+    "EVT-FAKE-002": "Discreet call for help",
+    "EVT-CYBER-005": "Air traffic safety alert at JFK",
+    "EVT-AUTH-001": "Flood rescue at Georgetown Waterfront",
+};
+
+export const priorityLabels: Record<Priority, { label: string; tone: string }> = {
+    CRITICAL: { label: "Urgent", tone: "bg-red-50 text-red-800" },
+    HIGH: { label: "High", tone: "bg-amber-100 text-amber-900" },
+    MEDIUM: { label: "Medium", tone: "bg-blue-50 text-blue-800" },
+    LOW: { label: "Low", tone: "bg-teal-50 text-teal-800" },
+};
+
+export const teamLabels = { AIR: "Air Rescue", MARINE: "Water Rescue", GROUND: "Ground Team" } as const;
+export type Team = keyof typeof teamLabels;
+
+export function words(value: string) {
+    return value.replace(/_/g, " ").replace(/\b[A-Z]{4,}\b/g, word => word[0] + word.slice(1).toLowerCase()).trim();
+}
+
+export function incidentTitle(id: string, category?: string) {
+    return seedTitles[id] ?? (category && !/^(UNKNOWN|UNCATEGORIZED)$/i.test(category)
+        ? words(category)
+        : id.startsWith("CMD-") ? "Voice command" : "Emergency report");
+}
+
+export function teamLabel(value?: string) {
+    if (!value || /^(General|AWAITING AUTH|ABORTED|NO_ACTION|SYSTEM_UPDATE|ACKNOWLEDGED_ACTION)$/i.test(value)) return "";
+    const role = value.split(/[\s_-]/)[0]?.toUpperCase() as Team;
+    if (!(role in teamLabels)) {
+        if (/\b(boat|marine|sea rescue|water rescue)\b/i.test(value)) return teamLabels.MARINE;
+        if (/\b(helicopter|airlift|drone|air rescue)\b/i.test(value)) return teamLabels.AIR;
+        if (/\b(ambulance|patrol|fire truck|medical unit|hazmat team|ground team)\b/i.test(value)) return teamLabels.GROUND;
+        return words(value);
+    }
+    const unit = value.match(/\d+$/)?.[0];
+    return unit ? `${teamLabels[role]} ${Number(unit)}` : teamLabels[role];
+}
+
+export function dispatchedTeams(assets?: string[]) {
+    return [...new Set(assets?.map(teamLabel).filter(Boolean)) ?? []];
+}
+
+export function verificationLabel(value?: Incident["verification_status"]) {
+    if (value === "VERIFIED") return { label: "Verified", tone: "bg-emerald-50 text-emerald-800" };
+    if (value === "HISTORICAL") return { label: "Historical", tone: "bg-slate-100 text-slate-700" };
+    return { label: "Needs Check", tone: "bg-amber-50 text-amber-900" };
+}
+
+export function timeLabel(timestamp: string) {
+    return new Date(timestamp).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+export function hasMapLocation(incident?: Incident) {
+    const location = incident?.location;
+    return !!location && Number.isFinite(location.lat) && Math.abs(location.lat) <= 90 &&
+        Number.isFinite(location.lng) && Math.abs(location.lng) <= 180 && (location.lat !== 0 || location.lng !== 0);
+}
+
+export function signalSummary(incident: Incident) {
+    const input = incident.raw_input.trim();
+    if (incident.command_intent) return incident.command_intent;
+    if (incident.display_reasoning?.[0]) return incident.display_reasoning[0];
+    if (input && !/^(?:\/|https?:|data:|Voice or media input$)/i.test(input)) return input;
+    return incident.extracted_address || incident.location.address || "Location is being reviewed.";
+}

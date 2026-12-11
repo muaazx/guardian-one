@@ -1,422 +1,139 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { ArrowUpRight, CheckCircle2, Headset, MapPin, Navigation, Plane, Radio, Truck, Waves } from "lucide-react";
+import { useState } from "react";
+import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { useSimulationStore } from "@/lib/store";
-import { OperatorControls } from "@/components/OperatorControls";
-import {
-    CheckCircle2,
-    ShieldAlert,
-    Waves,
-    Plane,
-    Truck,
-    MapPin,
-    AlertTriangle,
-    Info,
-    Crosshair,
-    Navigation,
-    Clock,
-    UserPlus,
-    Activity
-} from "lucide-react";
+import { dispatchedTeams, hasMapLocation, incidentTitle, priorityLabels, signalSummary, teamLabels, timeLabel, type Team } from "@/lib/incident-display";
 import { cn } from "@/lib/utils";
-import { motion, AnimatePresence } from "framer-motion";
+import type { Incident } from "@/lib/types";
 
-type AssetRole = "AIR" | "MARINE" | "GROUND";
+const teamIcons = { AIR: Plane, MARINE: Waves, GROUND: Truck };
+const teams = Object.keys(teamLabels) as Team[];
+const waitingAssets = ["AWAITING AUTH", "ABORTED", "NO_ACTION"];
+
+function isBroadcast(incident: Incident) {
+    return incident.type === "COMMAND" || incident.is_override || incident.category === "COMMAND_OVERRIDE";
+}
+
+function isAssignment(incident: Incident, team: Team) {
+    if (incident.status === "PENDING" || incident.status === "ANALYZING") return false;
+    if (isBroadcast(incident)) return true;
+    if (incident.requires_human_auth && incident.auth_status !== "APPROVED") return false;
+    // An accepted assignment stays with its responder if later analysis recommends a different team.
+    if (incident.acknowledged_by) {
+        const owner = teams.find(role => incident.acknowledged_by?.startsWith(role + "-"));
+        if (owner) return owner === team;
+    }
+    return incident.required_asset === team && (!incident.requires_human_auth ||
+        !!incident.assigned_assets?.some(asset => !waitingAssets.includes(asset)));
+}
+
+function Assignment({ incident, team }: { incident: Incident; team: Team }) {
+    const title = incidentTitle(incident.id, incident.category);
+    const priority = incident.priority && priorityLabels[incident.priority];
+    const accepted = ["ACKNOWLEDGED", "EN_ROUTE", "ON_SCENE", "RESOLVED"].includes(incident.responder_status ?? "");
+    const status = incident.responder_status === "ON_SCENE" ? "On scene" : incident.responder_status === "RESOLVED" ? "Resolved" : "En route";
+    const hasCoordinates = hasMapLocation(incident) && !incident.manual_trace_required;
+
+    function accept() {
+        const { updateIncident, addLog, showNotification, time } = useSimulationStore.getState();
+        const unit = `${team}-DELTA-01`;
+        updateIncident(incident.id, { responder_status: "EN_ROUTE", acknowledged_at: new Date().toISOString(), acknowledged_by: unit });
+        addLog(`[${time}s] [RESPONDER] ${unit} accepted ${incident.id}`);
+        showNotification("Assignment accepted. Your team is en route.", "success");
+    }
+
+    function backup() {
+        const { updateIncident, addLog, showNotification, time } = useSimulationStore.getState();
+        const unit = `${team}-DELTA-01`;
+        updateIncident(incident.id, { backup_requested: true, backup_requested_by: unit, backup_requested_at: new Date().toISOString() });
+        addLog(`[${time}s] [RESPONDER] ${unit} requested backup for ${incident.id}`);
+        showNotification("Backup requested.", "success");
+    }
+
+    return (
+        <article className="panel space-y-3 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center gap-2">
+                {priority && <span className={cn("pill", priority.tone)}>{priority.label}</span>}
+                {accepted && <span className="pill bg-emerald-50 text-emerald-800"><CheckCircle2 className="size-3.5" />{status}</span>}
+                {incident.backup_requested && <span className="pill bg-amber-50 text-amber-900">Backup requested</span>}
+                <time dateTime={incident.timestamp} className="ml-auto text-xs text-slate-500 tabular-nums">{timeLabel(incident.timestamp)}</time>
+            </div>
+            <div>
+                <h3 className="text-base font-extrabold tracking-tight">{title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-slate-700">{signalSummary(incident)}</p>
+            </div>
+            {(incident.extracted_address || incident.location.address) && <p className="flex items-start gap-1.5 text-[13px] text-slate-600"><MapPin className="mt-0.5 size-4 shrink-0 text-brand" />{incident.extracted_address || incident.location.address}</p>}
+            <div className="flex flex-wrap gap-2 border-t border-outline pt-3">
+                {!accepted && <button type="button" className="ui-button ui-primary" onClick={accept}><Navigation className="size-4" /> Accept &amp; En Route</button>}
+                {hasCoordinates && <a className="ui-button text-blue-700" href={`https://www.google.com/maps/search/?api=1&query=${incident.location.lat},${incident.location.lng}`} target="_blank" rel="noopener noreferrer"><ArrowUpRight className="size-4" /> Open in Google Maps</a>}
+                <button type="button" className="ui-button" onClick={backup} disabled={incident.backup_requested}><Headset className="size-4" /> {incident.backup_requested ? "Backup Requested" : "Request Backup"}</button>
+            </div>
+        </article>
+    );
+}
 
 export default function ResponderPage() {
-    const { incidents } = useSimulationStore();
-    const [activeRole, setActiveRole] = useState<AssetRole>("MARINE");
-    const [currentTime, setCurrentTime] = useState(new Date());
-    const [hasMounted, setHasMounted] = useState(false);
-
-    // Initial mount check to prevent hydration mismatch
-    useEffect(() => {
-        setHasMounted(true);
-        const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-        return () => clearInterval(timer);
-    }, []);
-
-    // Intelligent Filtering: Only show TRIAGED incidents that match the active role
-    const filteredIncidents = incidents.filter(incident => {
-        // Critical: Voice of God / Command Overrides must ALWAYS act as a global broadcast
-        if (incident.type === "COMMAND" || incident.is_override || incident.category === "COMMAND_OVERRIDE") {
-            return incident.status !== "PENDING";
-        }
-
-        if (incident.status === "PENDING" || incident.status === "ANALYZING") return false;
-        if (incident.requires_human_auth && (incident.auth_status !== "APPROVED"
-            || !incident.assigned_assets?.some(asset => !["AWAITING AUTH", "ABORTED", "NO_ACTION"].includes(asset)))) return false;
-        return incident.required_asset === activeRole;
-    });
-
-    const pendingCount = filteredIncidents.filter(i => i.status !== "RESOLVED").length;
-
-    // Return null or placeholder during hydration to prevent mismatch
-    if (!hasMounted) return <div className="min-h-screen bg-zinc-950" />;
+    const incidents = useSimulationStore(state => state.incidents);
+    const [selected, setSelected] = useState<Team>("AIR");
+    const assignments = incidents.filter(item => isAssignment(item, selected)).toReversed();
+    const active = assignments.filter(incident => incident.responder_status !== "RESOLVED").length;
+    const updates = incidents.filter(incident => isAssignment(incident, selected)).toReversed().slice(0, 6);
 
     return (
-        <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#0b1014] font-sans text-zinc-200 selection:bg-emerald-500/30">
-
-            {/* Top Bar / Status */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-300/30 bg-[#11201e] px-4 py-2.5 font-mono text-xs font-medium tracking-wide text-emerald-200 uppercase">
-                <div className="flex items-center gap-3">
-                    <span className="flex items-center gap-1.5">
-                        <span className="w-1 h-1 bg-emerald-500 rounded-full animate-pulse" />
-                        SYSTEM: OPERATIONAL
-                    </span>
-                    <span className="hidden sm:inline">OS: GUARDIAN ONE</span>
-                </div>
-                <div className="flex items-center gap-4">
-                    <span>{currentTime.toLocaleTimeString()}</span>
-                    <span className="rounded border border-emerald-300/35 px-2 py-0.5 text-emerald-100">INCIDENTS: {incidents.length}</span>
+        <div className="flex min-h-dvh flex-col">
+            <WorkspaceHeader current="responder" />
+            <div className="border-b border-outline bg-white">
+                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                    <div role="group" aria-label="Responder teams" className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                        {teams.map(team => {
+                            const Icon = teamIcons[team];
+                            return <button type="button" key={team} aria-pressed={selected === team} onClick={() => setSelected(team)}
+                                className={cn("flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold sm:px-3 sm:text-sm", selected === team ? "bg-white text-brand shadow-sm" : "text-slate-600 hover:text-slate-900")}>
+                                <Icon className="size-4" />{teamLabels[team]}
+                            </button>;
+                        })}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                        <span className="font-semibold">Unit: {teamLabels[selected]} 1</span>
+                        <span className="pill bg-blue-50 text-blue-800 tabular-nums">{active} Active {active === 1 ? "Assignment" : "Assignments"}</span>
+                    </div>
                 </div>
             </div>
-
-            {/* Main Cockpit Header */}
-            <header className="z-40 border-b border-zinc-700 bg-[#10181d] p-4 md:sticky md:top-0">
-                <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                        <div className="p-2 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
-                            <ShieldAlert className="w-6 h-6 text-emerald-500" />
+            <main className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[minmax(0,2fr)_minmax(270px,1fr)]">
+                <section className="min-w-0 space-y-4" aria-labelledby="assignments-title">
+                    <h1 id="assignments-title" className="text-xl font-extrabold tracking-tight">Your Active Assignments</h1>
+                    {assignments.length ? assignments.map(incident => <Assignment key={incident.id} incident={incident} team={selected} />) : (
+                        <div className="panel flex min-h-56 flex-col items-center justify-center px-5 text-center">
+                            <span className="mb-3 grid size-11 place-items-center rounded-xl bg-teal-50 text-brand"><Radio className="size-5" /></span>
+                            <p className="font-heading text-sm font-bold">No assignments for {teamLabels[selected]}</p>
+                            <p className="mt-1 text-sm text-slate-600">New assignments from Command will appear here.</p>
                         </div>
-                        <div>
-                            <h1 className="text-xl font-bold tracking-tighter text-white flex items-center gap-2">
-                                GUARDIAN ONE <span className="text-emerald-500">RESPONDER</span>
-                            </h1>
-                            <p className="text-xs font-mono text-zinc-300 uppercase tracking-wide">Autonomous Triage Network</p>
-                        </div>
+                    )}
+                </section>
+                <aside className="min-w-0 space-y-4" aria-labelledby="updates-title">
+                    <h2 id="updates-title" className="text-xl font-extrabold tracking-tight">Updates from Command</h2>
+                    <div className="panel divide-y divide-outline px-4">
+                        {updates.length ? updates.map(incident => {
+                            const assigned = dispatchedTeams(incident.acknowledged_by ? [incident.acknowledged_by] : incident.assigned_assets);
+                            const title = incidentTitle(incident.id, incident.category);
+                            const update = isBroadcast(incident) ? incident.command_intent || signalSummary(incident) : incident.auth_status === "APPROVED"
+                                ? `Dispatch approved for ${title}` : assigned.length ? `${assigned.join(", ")} assigned to ${title}` : `New assignment: ${title}`;
+                            return (
+                                <div key={incident.id} className="flex gap-3 py-3.5">
+                                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-teal-50 text-brand"><CheckCircle2 className="size-4" /></span>
+                                    <div className="min-w-0">
+                                        <time dateTime={incident.timestamp} className="text-xs text-slate-500 tabular-nums">{timeLabel(incident.timestamp)}</time>
+                                        <p className="mt-0.5 text-[13px] leading-relaxed font-semibold text-slate-800">{update}</p>
+                                    </div>
+                                </div>
+                            );
+                        }) : <p className="py-5 text-sm text-slate-600">No updates from Command yet.</p>}
                     </div>
-
-                    {/* Role Selector Dashboard Style */}
-                    <div className="flex bg-zinc-900/50 p-1 rounded-xl border border-zinc-800/50 backdrop-blur-sm self-start">
-                        <RoleTab
-                            role="AIR"
-                            icon={Plane}
-                            isActive={activeRole === "AIR"}
-                            onClick={() => setActiveRole("AIR")}
-                            color="cyan"
-                        />
-                        <RoleTab
-                            role="MARINE"
-                            icon={Waves}
-                            isActive={activeRole === "MARINE"}
-                            onClick={() => setActiveRole("MARINE")}
-                            color="blue"
-                        />
-                        <RoleTab
-                            role="GROUND"
-                            icon={Truck}
-                            isActive={activeRole === "GROUND"}
-                            onClick={() => setActiveRole("GROUND")}
-                            color="emerald"
-                        />
-                    </div>
-                </div>
-                <div className="mx-auto mt-3 max-w-5xl">
-                    <OperatorControls current="responder" />
-                </div>
-            </header>
-
-            {/* Tactical Grid Body */}
-            <main className="relative z-10 mx-auto w-full max-w-5xl flex-1 space-y-6 p-4 pb-10 md:p-8 md:pb-12">
-                <div className="flex items-center gap-4 border-b border-zinc-800 pb-4">
-                    <div className="text-xs font-mono text-zinc-300 uppercase flex items-center gap-2">
-                        <Activity className="w-3 h-3 text-emerald-500" />
-                        Unit Identification: {activeRole}-DELTA-01
-                    </div>
-                    <div className="h-px flex-1 bg-gradient-to-r from-zinc-800 to-transparent" />
-                    <div className="text-xs font-mono font-bold text-white bg-zinc-900 px-2 py-1 rounded border border-zinc-800">
-                        PENDING: {pendingCount}
-                    </div>
-                </div>
-
-                {filteredIncidents.length === 0 ? (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-700 py-20"
-                    >
-                        <CheckCircle2 className="mb-4 size-12 text-emerald-300" />
-                        <h2 className="text-zinc-200 font-mono uppercase tracking-[0.2em] text-sm">Standby Area Clear</h2>
-                    </motion.div>
-                ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <AnimatePresence mode="popLayout">
-                            {filteredIncidents.map((incident) => (
-                                <IncidentTacticalCard key={incident.id} incident={incident} activeRole={activeRole} />
-                            ))}
-                        </AnimatePresence>
-                    </div>
-                )}
+                </aside>
             </main>
-
-            {/* Bottom System Info */}
-            <footer className="border-t border-zinc-700 bg-[#10181d] px-4 py-4 text-center">
-                <p className="text-xs font-mono text-zinc-300 uppercase tracking-widest">
-                    Shared Demo | Protocol Zero | Gemini
-                </p>
-            </footer>
-        </div>
-    );
-}
-
-function RoleTab({ role, icon: Icon, isActive, onClick, color }: any) {
-    const colorMap: any = {
-        cyan: "active:bg-cyan-500/20 text-cyan-400 border-cyan-500/20",
-        blue: "active:bg-blue-500/20 text-blue-400 border-blue-500/20",
-        emerald: "active:bg-emerald-500/20 text-emerald-400 border-emerald-500/20"
-    };
-
-    return (
-        <button
-            onClick={onClick}
-            className={cn(
-                "flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold transition-all duration-300",
-                isActive
-                    ? `bg-zinc-800 border ${colorMap[color]} shadow-[0_0_20px_rgba(0,0,0,0.5)]`
-                    : "text-zinc-500 hover:text-zinc-300"
-            )}
-        >
-            <Icon className={cn("w-4 h-4", isActive ? "" : "opacity-40")} />
-            <span className="hidden sm:inline uppercase tracking-widest">{role}</span>
-        </button>
-    );
-}
-
-function IncidentTacticalCard({ incident, activeRole }: { incident: any; activeRole: string }) {
-    const { updateIncident, addLog, showNotification, time } = useSimulationStore();
-
-    const isAcknowledged = incident.responder_status === "ACKNOWLEDGED" || incident.responder_status === "EN_ROUTE" || incident.responder_status === "ON_SCENE";
-    const isBackupRequested = incident.backup_requested === true;
-
-    const handleAcknowledge = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        const unitId = `${activeRole}-DELTA-01`;
-
-        updateIncident(incident.id, {
-            responder_status: "ACKNOWLEDGED",
-            acknowledged_at: new Date().toISOString(),
-            acknowledged_by: unitId,
-        });
-
-        addLog(`[${time}s] [RESPONDER] ✓ Unit ${unitId} acknowledged ${incident.id}`);
-        showNotification(`Incident ${incident.id} acknowledged. You are now en-route.`, "success");
-    };
-
-    const handleBackup = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        const unitId = `${activeRole}-DELTA-01`;
-
-        updateIncident(incident.id, {
-            backup_requested: true,
-            backup_requested_by: unitId,
-            backup_requested_at: new Date().toISOString(),
-        });
-
-        addLog(`[${time}s] [RESPONDER] 🚨 Backup requested for ${incident.id} by ${unitId}`);
-        showNotification(`Backup request sent for ${incident.id}`, "info");
-    };
-
-    return (
-        <motion.div
-            layout
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, x: -20 }}
-            className={cn(
-                "group relative bg-[#0a0a0b] border rounded-2xl overflow-hidden transition-all duration-500 shadow-xl",
-                isAcknowledged
-                    ? "border-emerald-500/50 shadow-[0_0_30px_rgba(16,185,129,0.15)]"
-                    : "border-zinc-800 hover:border-emerald-500/40"
-            )}
-        >
-            {/* Tactical Accents */}
-            <div className="absolute top-0 right-0 p-1">
-                <div className="flex gap-1">
-                    <div className="w-1 h-1 bg-zinc-800 rounded-full" />
-                    <div className="w-1 h-3 bg-zinc-800 rounded-full" />
-                </div>
-            </div>
-
-            {/* Header: Priority & GPS */}
-            <div className="p-4 border-b border-zinc-800/50 bg-gradient-to-r from-zinc-900/50 to-transparent flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                    <div className={cn(
-                        "w-2.5 h-2.5 rounded-full",
-                        incident.priority === "CRITICAL" ? "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)] animate-pulse" :
-                            incident.priority === "HIGH" ? "bg-orange-500" : "bg-emerald-500"
-                    )} />
-                    <div className="flex flex-col">
-                        <span className={cn(
-                            "text-[10px] font-black tracking-[0.2em] uppercase font-mono",
-                            incident.priority === "CRITICAL" ? "text-red-500" : "text-zinc-400"
-                        )}>
-                            {incident.priority || "NORMAL"} UNIT REQ
-                        </span>
-                        {isBackupRequested && (
-                            <span className="text-[8px] font-bold text-amber-500 flex items-center gap-1 animate-pulse mt-0.5">
-                                <span className="w-1 h-1 rounded-full bg-amber-500" />
-                                BACKUP PENDING
-                            </span>
-                        )}
-                    </div>
-                </div>
-                <div className="flex items-center gap-1.5 text-zinc-600 font-mono text-[9px] uppercase">
-                    <Crosshair className="w-3 h-3" />
-                    ID: {incident.id.split('-').pop()}
-                </div>
-            </div>
-
-            <div className="p-5 space-y-5">
-                {/* Visual Target Info */}
-                <div className="flex gap-4">
-                    <div className="flex-1 space-y-1">
-                        <h3 className="text-lg font-bold text-white tracking-tight leading-none group-hover:text-emerald-400 transition-colors">
-                            {incident.category || "General Incident"}
-                        </h3>
-                        <div className="flex items-center gap-1.5 text-zinc-500 text-xs">
-                            <MapPin className="w-3 h-3 text-red-500/50" />
-                            <span className="truncate">{incident.extracted_address || incident.location.address || "Sector Unknown"}</span>
-                        </div>
-                    </div>
-                    {/* GPS Coordinates Box - Now Interactive */}
-                    <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${incident.location.lat},${incident.location.lng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="bg-zinc-900/80 border border-zinc-800 px-3 py-2 rounded-lg font-mono text-center flex flex-col justify-center hover:bg-emerald-500/10 hover:border-emerald-500/40 transition-all group/gps cursor-pointer"
-                        title="OPEN TACTICAL OVERLAY (MAPS)"
-                    >
-                        <span className="text-[8px] text-zinc-600 uppercase block mb-0.5 tracking-tighter group-hover/gps:text-emerald-500 transition-colors flex items-center gap-1 justify-center">
-                            <Navigation className="w-2 h-2" /> GPS Target
-                        </span>
-                        <span className="text-[10px] text-emerald-500 font-bold tabular-nums">
-                            {incident.location.lat.toFixed(4)}N
-                        </span>
-                        <span className="text-[10px] text-emerald-500 font-bold tabular-nums">
-                            {incident.location.lng.toFixed(4)}E
-                        </span>
-                    </a>
-                </div>
-
-                {/* Intelligence Matrix Grid */}
-                <div className="grid grid-cols-2 gap-2">
-                    <IntelItem
-                        icon={AlertTriangle}
-                        label="Structural"
-                        value={incident.structural_damage || "Unknown"}
-                        status={incident.structural_damage?.includes("SEVERE") ? "danger" : "normal"}
-                    />
-                    <IntelItem
-                        icon={Waves}
-                        label="Flood Level"
-                        value={incident.flood_level || "No Data"}
-                        status={incident.flood_level?.includes("ft") ? "warning" : "normal"}
-                    />
-                    <IntelItem
-                        icon={Activity}
-                        label="Safety"
-                        value={incident.people_safety || "Scanning..."}
-                        status={incident.people_safety?.includes("TRAPPED") ? "danger" : "normal"}
-                    />
-                    <IntelItem
-                        icon={Clock}
-                        label="Responder"
-                        value={isAcknowledged ? "EN-ROUTE" : "AWAITING"}
-                        status={isAcknowledged ? "success" : "normal"}
-                    />
-                </div>
-
-                {/* Grounding Source Info */}
-                {incident.grounding_queries && incident.grounding_queries.length > 0 && (
-                    <div className="bg-emerald-500/5 border border-emerald-500/10 rounded-xl p-3 relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-16 h-16 bg-emerald-500/5 rotate-45 translate-x-10 -translate-y-10" />
-                        <div className="flex items-center gap-2 mb-2">
-                            <Navigation className="w-3 h-3 text-emerald-500" />
-                            <span className="text-[9px] font-bold text-emerald-500 uppercase tracking-[0.2em]">Verified Intelligence</span>
-                        </div>
-                        <ul className="space-y-1.5">
-                            {incident.grounding_queries.slice(0, 2).map((q: string, i: number) => (
-                                <li key={i} className="text-[10px] text-zinc-500 flex items-start gap-2">
-                                    <span className="mt-1 w-1 h-1 bg-emerald-500/40 rounded-full" />
-                                    <span className="italic leading-normal">"{q}"</span>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
-
-                {/* Acknowledged Info */}
-                {isAcknowledged && incident.acknowledged_at && (
-                    <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
-                        <div className="flex items-center gap-2 text-emerald-400">
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span className="text-[10px] font-bold uppercase tracking-widest">Acknowledged</span>
-                        </div>
-                        <div className="mt-1 text-[9px] text-zinc-500 font-mono">
-                            By: {incident.acknowledged_by} | {new Date(incident.acknowledged_at).toLocaleTimeString()}
-                        </div>
-                    </div>
-                )}
-
-                {/* Tactical Actions */}
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                    <button
-                        onClick={handleBackup}
-                        disabled={isBackupRequested}
-                        className={cn(
-                            "flex-1 py-3 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border flex items-center justify-center gap-2",
-                            isBackupRequested
-                                ? "bg-amber-500/10 text-amber-500 border-amber-500/30 cursor-not-allowed"
-                                : "bg-zinc-900 hover:bg-zinc-800 text-zinc-400 border-zinc-800"
-                        )}
-                    >
-                        <UserPlus className="w-3 h-3" />
-                        {isBackupRequested ? "Requested" : "Backup"}
-                    </button>
-                    <button
-                        onClick={handleAcknowledge}
-                        disabled={isAcknowledged}
-                        className={cn(
-                            "flex-1 py-3 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2",
-                            isAcknowledged
-                                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 cursor-not-allowed"
-                                : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_5px_15px_rgba(16,185,129,0.2)]"
-                        )}
-                    >
-                        <CheckCircle2 className="w-3 h-3" />
-                        {isAcknowledged ? "En-Route" : "Acknowledge"}
-                    </button>
-                </div>
-            </div>
-
-            {/* Progress Bar Detail */}
-            <div className={cn(
-                "h-0.5 w-full transition-colors",
-                isAcknowledged ? "bg-emerald-500/30" : "bg-zinc-900 group-hover:bg-emerald-500/20"
-            )}>
-                <div className={cn(
-                    "h-full w-full",
-                    isAcknowledged ? "bg-emerald-500" : "bg-emerald-500 w-[60%] animate-pulse"
-                )} />
-            </div>
-        </motion.div>
-    );
-}
-
-function IntelItem({ icon: Icon, label, value, status }: any) {
-    const statusColor = status === "danger" ? "text-red-400 border-red-500/20" :
-        status === "warning" ? "text-orange-400 border-orange-500/20" :
-            status === "success" ? "text-emerald-400 border-emerald-500/20" :
-                "text-zinc-300 border-zinc-800";
-
-    return (
-        <div className={cn("bg-zinc-900/30 border p-2 rounded-lg", statusColor)}>
-            <div className="flex items-center gap-1.5 opacity-50 mb-0.5">
-                <Icon className="w-2.5 h-2.5" />
-                <span className="text-[8px] uppercase font-mono">{label}</span>
-            </div>
-            <div className="text-[10px] font-bold truncate tracking-tight">{value}</div>
+            <footer className="mx-auto w-full max-w-7xl px-4 pt-3 pb-6 text-xs text-slate-600 sm:px-5">Guardian One · Field Responders</footer>
         </div>
     );
 }

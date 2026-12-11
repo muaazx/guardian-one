@@ -122,5 +122,6 @@ export interface MissionReport {
         location: string;
         assets: string[];
         auth_status: string;
+        verification?: Incident["verification_status"];
     }[];
 }

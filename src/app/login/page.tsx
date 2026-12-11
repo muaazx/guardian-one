@@ -1,13 +1,15 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { BrandMark } from "@/components/BrandMark";
 import { loginDestination } from "@/lib/login-path";
 import { browserSupabase } from "@/lib/supabase-browser";
 
 export default function LoginPage() {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
 
     async function signIn(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -39,32 +41,37 @@ export default function LoginPage() {
         }
     }
 
+    const inputClass = "block min-h-11 w-full rounded-[10px] border border-slate-300 bg-white px-3 py-2.5 text-sm placeholder:text-slate-400 focus:border-brand";
+
     return (
-        <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-[#090e11] px-5 py-12 text-zinc-100">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,#12382e,transparent_55%)]" />
-            <section className="relative w-full max-w-[440px] rounded-2xl border border-emerald-300/25 bg-[#11191d] p-6 shadow-2xl shadow-black/60 sm:p-9" aria-labelledby="login-title">
-                <div className="flex items-center gap-4">
-                    <span aria-hidden="true" className="grid size-12 place-items-center rounded-xl border border-emerald-400/50 bg-emerald-400/15 font-mono text-xl font-black text-emerald-200">G1</span>
-                    <h1 id="login-title" className="text-2xl font-black tracking-tight">GUARDIAN ONE</h1>
+        <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-background px-4 py-10">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,#e7f4ef,transparent_40%),radial-gradient(ellipse_at_bottom_right,#e8f0f9,transparent_42%)]" />
+            <section aria-labelledby="login-title" className="panel relative w-full max-w-[420px] p-6 sm:p-8">
+                <header className="flex flex-col items-center gap-2.5 text-center">
+                    <BrandMark large />
+                    <h1 id="login-title" className="text-2xl font-extrabold tracking-tight">Guardian One</h1>
+                    <p className="text-sm text-slate-600">Emergency Response &amp; AI Dispatch Center</p>
+                </header>
+                <div className="my-5 flex items-start gap-2.5 rounded-xl border border-teal-100 bg-teal-50 p-3 text-[13px] leading-relaxed text-teal-950">
+                    <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand" />
+                    <p><strong>Invite-only access.</strong> Sign in with your authorized operator account.</p>
                 </div>
-                <div className="my-7 flex items-start gap-2 rounded-lg border border-emerald-400/30 bg-emerald-950/55 px-3 py-3 text-sm leading-relaxed text-emerald-100">
-                    <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-emerald-300" />
-                    <span><strong>AUTHORIZED OPERATORS ONLY</strong> — Invite-only access managed by Command.</span>
-                </div>
-                <form method="post" className="space-y-5" onSubmit={signIn} aria-busy={busy}>
-                    <label className="block text-sm font-medium text-zinc-200">
-                        Email
-                        <input name="email" type="email" autoComplete="username" required className="mt-2 block w-full rounded-lg border border-zinc-600 bg-[#0a1013] px-3 py-3 text-zinc-100 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/30" />
-                    </label>
-                    <label className="block text-sm font-medium text-zinc-200">
-                        Password
-                        <input name="password" type="password" autoComplete="current-password" required className="mt-2 block w-full rounded-lg border border-zinc-600 bg-[#0a1013] px-3 py-3 text-zinc-100 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/30" />
-                    </label>
-                    {error && <p role="alert" className="rounded-lg border border-red-400/40 bg-red-950/60 px-3 py-2 text-sm text-red-100">{error}</p>}
-                    <button disabled={busy} className="flex w-full items-center justify-between rounded-lg bg-emerald-300 px-4 py-3 font-bold text-[#071410] hover:bg-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:opacity-60">
-                        {busy ? "Signing in…" : "Sign in"}
-                        <ArrowRight className="size-4" aria-hidden="true" />
-                    </button>
+                <form method="post" className="space-y-4" onSubmit={signIn} aria-busy={busy}>
+                    <div>
+                        <label htmlFor="operator-email" className="mb-1.5 block font-heading text-sm font-bold">Email Address</label>
+                        <input id="operator-email" name="email" autoComplete="username" type="email" required className={inputClass} placeholder="you@example.com" />
+                    </div>
+                    <div>
+                        <label htmlFor="operator-password" className="mb-1.5 block font-heading text-sm font-bold">Password</label>
+                        <div className="relative">
+                            <input id="operator-password" name="password" autoComplete="current-password" required type={showPassword ? "text" : "password"} className={`${inputClass} pr-12`} placeholder="Enter your password" />
+                            <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-controls="operator-password" className="absolute inset-y-1 right-1 grid w-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100" onClick={() => setShowPassword(value => !value)}>
+                                {showPassword ? <EyeOff aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
+                            </button>
+                        </div>
+                    </div>
+                    {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+                    <button type="submit" className="ui-button ui-primary min-h-11 w-full" disabled={busy}>{busy ? "Signing in…" : "Sign In"}</button>
                 </form>
             </section>
         </main>

@@ -40,8 +40,18 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
         }
     }, []);
 
+    useEffect(() => () => {
+        pressActive.current = false;
+        intentionalStopRef.current = true;
+        recognitionRef.current?.abort();
+        const recorder = mediaRecorderRef.current;
+        if (recorder && recorder.state !== "inactive") recorder.stop();
+        recorder?.stream.getTracks().forEach(track => track.stop());
+    }, []);
+
     // Handle "Cancel" logic -> Clean stop without processing
     const abortRecording = () => {
+        pressActive.current = false;
         intentionalStopRef.current = true;
 
         // Stop Speech
@@ -70,7 +80,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             if (!pressActive.current) {
                 stream.getTracks().forEach(track => track.stop());
-                showNotification("Microphone ready. Hold Voice Override to speak.", "info");
+                showNotification("Microphone ready. Hold the button to speak.", "info");
                 return;
             }
             mediaRecorderRef.current = new MediaRecorder(stream);
@@ -111,7 +121,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
 
                 // Auto-restart logic for reliability
                 recognitionRef.current.onend = () => {
-                    if (isRecording && !intentionalStopRef.current) {
+                    if (pressActive.current && !intentionalStopRef.current) {
                         // Restart if it stopped unexpectedly (silence/network) BUT user is still "holding" button
                         try { recognitionRef.current.start(); } catch (e) { }
                     }
@@ -165,7 +175,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
                     await processCommand(transcript, undefined);
                 } else {
                     console.log("[VOICE] No transcript captured. Falling back to Audio Blob.");
-                    showNotification("Network issue detected. Sending Audio for Processing...", "info");
+                    showNotification("Sending your recorded command…", "info");
                     await processCommand(undefined, audioBlob);
                 }
             };
@@ -359,66 +369,52 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
 
 
     return (
-        <div className={cn("relative flex items-center gap-2", className)}>
+        <div className={cn("relative flex", className)}>
             <button
-                onMouseDown={startRecording}
-                onMouseUp={stopRecording}
-                onMouseLeave={() => {
-                    pressActive.current = false;
-                    if (isRecording) {
+                type="button"
+                onPointerDown={event => {
+                    if (event.button !== 0 || pressActive.current) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    void startRecording();
+                }}
+                onPointerUp={event => {
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+                        event.clientY < bounds.top || event.clientY > bounds.bottom) abortRecording();
+                    else stopRecording();
+                }}
+                onPointerCancel={abortRecording}
+                onKeyDown={event => {
+                    if (event.key === " " || event.key === "Enter") {
+                        event.preventDefault();
+                        if (!event.repeat && !pressActive.current) void startRecording();
+                    } else if (event.key === "Escape" && pressActive.current) {
+                        event.stopPropagation();
                         abortRecording();
                     }
                 }}
+                onKeyUp={event => {
+                    if (event.key === " " || event.key === "Enter") {
+                        event.preventDefault();
+                        stopRecording();
+                    }
+                }}
+                onBlur={() => { if (pressActive.current) abortRecording(); }}
                 disabled={isProcessing}
-                className={cn(
-                    "relative group py-2 px-4 rounded-lg flex items-center gap-2.5 font-mono text-[10px] uppercase tracking-wider font-bold transition-all duration-300 border overflow-hidden",
-                    // Dynamic width for transcript
-                    isRecording ? "w-auto min-w-[200px]" : "w-auto",
-                    isRecording
-                        ? "bg-red-600 border-red-500 text-white shadow-[0_0_20px_rgba(220,38,38,0.6)] scale-105"
-                        : isProcessing
-                            ? "bg-amber-500/10 border-amber-500/50 text-amber-400 cursor-wait"
-                            : "bg-emerald-500/5 border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/40 hover:shadow-[0_0_15px_rgba(16,185,129,0.1)] hover:scale-[1.02]"
+                className={cn("ui-button min-h-11 w-full touch-none rounded-full",
+                    isRecording ? "border-red-700 bg-red-700 text-white hover:bg-red-800" : "ui-primary"
                 )}
-                title="Hold to Speak / Drag out to Cancel"
+                title="Hold to speak. Release to send or move away to cancel."
             >
-                <div className={cn(
-                    "w-1.5 h-1.5 rounded-full transition-all duration-300 shrink-0",
-                    isRecording ? "bg-white animate-[pulse_0.2s_infinite] scale-125" : "bg-current"
-                )} />
-
-                {isRecording ? (
-                    <span className="animate-pulse">
-                        LISTENING...
-                    </span>
-                ) : isProcessing ? (
-                    "PROCESSING OVERRIDE..."
-                ) : (
-                    "VOICE OVERRIDE"
-                )}
-
-                <Mic className={cn("w-3.5 h-3.5 ml-0.5 shrink-0", isRecording && "fill-current animate-bounce")} />
+                <Mic className="size-4 shrink-0" />
+                {isRecording ? "Listening…" : isProcessing ? "Applying your command…" : "Hold to Speak Command"}
             </button>
-
-
-
-            {/* Live Transcript Portal - Breaks out of overflow-hidden containers */}
-            {/* Live Transcript Portal - Breaks out of overflow-hidden containers */}
-            {isRecording && typeof document !== 'undefined' && createPortal(
-                <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[9999] bg-black/90 backdrop-blur-md border border-red-500/50 p-4 rounded-xl shadow-[0_0_50px_rgba(220,38,38,0.5)] min-w-[300px] max-w-[500px] text-center animate-in slide-in-from-bottom-10 fade-in duration-300">
-                    <div className="text-[10px] uppercase tracking-widest text-red-400 mb-2 font-bold flex items-center justify-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                        Live Voice Transcript
-                    </div>
-                    <div className="text-sm font-mono text-white leading-relaxed whitespace-pre-wrap">
-                        {transcript || (
-                            isSpeechSupported
-                                ? <span className="text-zinc-500 italic">Listening...</span>
-                                : <span className="text-red-400 italic">Transcription Unavailable - Using Audio</span>
-                        )}
-                    </div>
+            {isRecording && typeof document !== "undefined" && createPortal(
+                <div role="status" className="panel fixed right-4 bottom-20 left-4 z-50 mx-auto max-w-md px-4 py-3 text-sm text-slate-700">
+                    <p className="mb-1 flex items-center gap-2 font-heading font-bold text-red-700"><span className="size-2 animate-pulse rounded-full bg-red-600" /> Live voice transcript</p>
+                    <p className="whitespace-pre-wrap">{transcript || (isSpeechSupported ? "Listening…" : "Recording audio…")}</p>
                 </div>,
-                document.body
+                document.body,
             )}
         </div>
     );
