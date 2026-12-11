@@ -46,3 +46,10 @@ The map uses the Maps JavaScript API and coordinates from the exercise or Gemini
 ## Render
 
 Create a Blueprint from the repository using [render.yaml](render.yaml). Enter the six values at setup, including the browser settings required during build. The free Node Web Service builds with `npm ci --include=dev && npm run build`, starts with `npm start`, and serves `GET /api/health`. Add the assigned Render hostname to the Maps browser key's referrers.
+
+### Live SOS, voice commands, and field data
+
+- **Live SOS QR** opens the public `/sos` link. Intake accepts a message, a short voice recording, or an attachment up to 6 MB. Critical reports wait for operator approval. The page does not contact emergency services.
+- **Hold to Speak Command** records up to 15 seconds in WebM or MP4. The adjacent text button offers typing and browser speech-to-text. Try “Status brief,” “Focus Georgetown,” or “Dispatch ground to Georgetown.” An approved dispatch uses the existing Supabase dispatch flow.
+- Enable the **Weather API** and **Air Quality API** on a Google Maps Platform project to show field telemetry. Optionally set the server-only `GOOGLE_MAPS_API_KEY` with both API scopes. Otherwise the server tries the configured browser Maps key, which may be restricted from server requests. Live telemetry uses a ten-minute in-process cache.
+- Nearby facilities come from Gemini's Google Maps grounding citations and must be checked for suitability. Google account restrictions and quota can make Maps grounding or field telemetry unavailable without blocking intake or dispatch.

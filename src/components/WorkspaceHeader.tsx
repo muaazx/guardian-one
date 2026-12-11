@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FileText, Play, Square, Timer } from "lucide-react";
 import { useRef, useState } from "react";
+import { SosQrButton } from "./SosQrButton";
 import { BrandMark } from "./BrandMark";
 import { MissionReportModal } from "./MissionReportModal";
 import { OperatorControls } from "./OperatorControls";
@@ -79,7 +80,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
 
     return (
         <>
-            <header className={cn("relative z-30 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline bg-white px-4 py-2.5 sm:px-5", current === "command" && "lg:h-16 lg:flex-nowrap lg:py-0")}>
+            <header className={cn("relative z-30 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline bg-white px-4 py-2.5 sm:px-5", current === "command" && "lg:h-16 lg:flex-nowrap lg:gap-x-2 lg:px-3 lg:py-0 xl:px-5")}>
                 <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-lg font-heading text-base font-extrabold tracking-tight">
                     <BrandMark /> Guardian One
                 </Link>
@@ -91,7 +92,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
                         )}>{label}</Link>
                     ))}
                 </nav>
-                <div className={cn("flex flex-wrap items-center justify-end gap-2 sm:gap-2.5", current === "command" && "lg:flex-nowrap")}>
+                <div className={cn("flex flex-wrap items-center justify-end gap-2 sm:gap-2.5", current === "command" && "lg:flex-nowrap lg:gap-1.5")}>
                     {current === "command" && (
                         <>
                             <button type="button" className="ui-button ui-primary" onClick={toggleSimulation} disabled={resetting || complete}>
@@ -101,6 +102,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
                             <button type="button" className="ui-button" disabled={resetting || generating || dispatching || !canReport} onClick={openReport}>
                                 <FileText className="size-3.5" /> {generating ? "Preparing Report…" : "View Report"}
                             </button>
+                            <SosQrButton />
                         </>
                     )}
                     <span className={cn("pill tabular-nums", playing ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600")} aria-label={`Simulation time ${minutes}:${seconds}`}>

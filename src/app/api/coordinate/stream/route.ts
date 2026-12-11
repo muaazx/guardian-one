@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { enrichIncident } from "@/lib/maps-grounding";
 import { routeSignal } from "@/agents/coordinator";
 import { manageLogistics } from "@/agents/logistics";
 import { analyzeSurveillance } from "@/agents/surveillance";
@@ -32,6 +34,8 @@ export async function POST(request: Request) {
     const media = incident.type === "AUDIO" || incident.type === "VIDEO" ||
         /^(?:data:(?:audio|video)\/)|\.(?:mp3|wav|m4a|ogg|flac|mov|mp4|webm|avi)$/i.test(incident.raw_input);
     const incidentDeadline = startedAt + (media ? 44_000 : 26_000);
+    let completed: Incident | undefined;
+    after(async () => { if (completed) await enrichIncident(completed); });
     const stream = new ReadableStream({
         async start(controller) {
             const emit = (event: object) => {
@@ -56,6 +60,7 @@ export async function POST(request: Request) {
                 emit({ type: "result", data: result, model_id: result.model_id, analysis_mode: result.analysis_mode });
                 try {
                     await saveStreamAssessment(incident!, result, signal);
+                    completed = { ...incident!, ...result };
                 } catch {
                     if (!signal.aborted) console.warn("[DEMO] Streamed assessment could not be saved");
                 }

@@ -1,3 +1,5 @@
+import type { GroundedPlace } from "./field-data";
+
 export type Priority = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export interface Incident {
@@ -34,6 +36,9 @@ export interface Incident {
     requires_human_auth?: boolean; // Protocol Zero
     auth_status?: "PENDING" | "APPROVED" | "DENIED"; // Protocol Zero
     auth_timeout_at?: number; // Protocol Zero (Simulation Time target)
+    nearby_places?: GroundedPlace[];
+    original_report?: string;
+    english_report?: string;
     grounding_queries?: string[]; // Google Search terms used
     required_asset?: 'AIR' | 'MARINE' | 'GROUND' | 'General';
     detected_language?: string;

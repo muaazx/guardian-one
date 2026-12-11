@@ -29,6 +29,8 @@ export interface GeminiOptions {
     groundingPolicy?: { disabled: boolean };
     deadlineAt?: number;
     tokenBudget?: number;
+    tryNextOnUnsupportedTool?: boolean;
+    quotaScope?: "maps";
 }
 
 export type GeminiRunOptions = Pick<GeminiOptions, "signal" | "onAttempt" | "groundingPolicy" | "deadlineAt">;
@@ -143,10 +145,11 @@ export async function generateGemini(request: Omit<GenerateContentParameters, "m
 
     chain: for (const modelId of GEMINI_MODELS) {
         let retried503 = false;
+        const cooldownKey = options.quotaScope ? options.quotaScope + ":" + modelId : modelId;
 
         while (true) {
             options.signal?.throwIfAborted();
-            if ((cooldownUntil.get(modelId) ?? 0) > performance.now()) {
+            if ((cooldownUntil.get(cooldownKey) ?? 0) > performance.now()) {
                 report({ model_id: modelId, status: 429, error_code: "RESOURCE_EXHAUSTED", grounding: false, skipped: "cooldown" });
                 break;
             }
@@ -180,7 +183,7 @@ export async function generateGemini(request: Omit<GenerateContentParameters, "m
                 report({ model_id: modelId, status, error_code: code, grounding });
 
                 if (status === 429) {
-                    cooldownUntil.set(modelId, performance.now() + modelCooldownMs);
+                    cooldownUntil.set(cooldownKey, performance.now() + modelCooldownMs);
                     if (grounding) {
                         removeSearch = true;
                         if (options.groundingPolicy) options.groundingPolicy.disabled = true;
@@ -199,6 +202,7 @@ export async function generateGemini(request: Omit<GenerateContentParameters, "m
                         continue;
                     }
                 }
+                if (options.tryNextOnUnsupportedTool && (status === 400 || status === 404)) break;
                 if ([408, 500, 502, 503, 504, 529].includes(status ?? 0) ||
                     code === "DEADLINE_EXCEEDED" || code === "NETWORK_ERROR") break;
                 throw new Error(`Gemini request failed (${code})`);
@@ -216,6 +220,7 @@ export async function generateGemini(request: Omit<GenerateContentParameters, "m
             return {
                 text,
                 model_id: modelId,
+                groundingMetadata: response.candidates?.[0]?.groundingMetadata,
                 grounded: grounding && Boolean(response.candidates?.[0]?.groundingMetadata?.groundingChunks?.length),
             };
         }

@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, CheckCircle2, Headset, MapPin, Navigation, Plane, Radio, Truck, Waves } from "lucide-react";
 import { useState } from "react";
+import { IncidentConditions } from "@/components/IncidentConditions";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { useSimulationStore } from "@/lib/store";
 import { dispatchedTeams, incidentMapsUrl, incidentTitle, priorityLabels, signalSummary, teamLabels, timeLabel, type Team } from "@/lib/incident-display";
@@ -16,9 +17,14 @@ function isBroadcast(incident: Incident) {
     return incident.type === "COMMAND" || incident.is_override || incident.category === "COMMAND_OVERRIDE";
 }
 
+function isUndispatchedSOS(incident: Incident) {
+    return incident.id.startsWith("SOS-") && incident.status !== "RESOLVED" && !incident.assigned_assets?.length;
+}
+
 function isAssignment(incident: Incident, team: Team) {
     if (incident.status === "PENDING" || incident.status === "ANALYZING") return false;
     if (isBroadcast(incident)) return true;
+    if (isUndispatchedSOS(incident)) return false;
     if (incident.requires_human_auth && incident.auth_status !== "APPROVED") return false;
     // An accepted assignment stays with its responder if later analysis recommends a different team.
     if (incident.acknowledged_by) {
@@ -65,6 +71,7 @@ function Assignment({ incident, team }: { incident: Incident; team: Team }) {
                 <p className="mt-1 text-sm leading-relaxed text-slate-700">{signalSummary(incident)}</p>
             </div>
             {(incident.extracted_address || incident.location.address) && <p className="flex items-start gap-1.5 text-[13px] text-slate-600"><MapPin className="mt-0.5 size-4 shrink-0 text-brand" />{incident.extracted_address || incident.location.address}</p>}
+            <IncidentConditions incident={incident} />
             <div className="flex flex-wrap gap-2 border-t border-outline pt-3">
                 {!accepted && <button type="button" className="ui-button ui-primary" onClick={accept}><Navigation className="size-4" /> Accept &amp; En Route</button>}
                 {mapsUrl && <a className="ui-button text-blue-700" href={mapsUrl} target="_blank" rel="noopener noreferrer"><ArrowUpRight className="size-4" /> Open in Google Maps</a>}
@@ -104,6 +111,15 @@ export default function ResponderPage() {
             <main className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[minmax(0,2fr)_minmax(270px,1fr)]">
                 <section className="min-w-0 space-y-4" aria-labelledby="assignments-title">
                     <h1 id="assignments-title" className="text-xl font-extrabold tracking-tight">Your Active Assignments</h1>
+                    {incidents.filter(incident => isUndispatchedSOS(incident) &&
+                        (incident.required_asset === selected || ((!incident.required_asset || incident.required_asset === "General") && selected === "GROUND"))).map(incident => (
+                        <article key={incident.id} className="panel space-y-2 p-4">
+                            <span className="pill bg-amber-50 text-amber-900">{incident.auth_status === "PENDING" ? "Awaiting Protocol Zero" : "Awaiting Command dispatch"}</span>
+                            <h3 className="font-bold">{incidentTitle(incident.id, incident.category)}</h3>
+                            <p className="text-sm text-slate-700">{signalSummary(incident)}</p>
+                            <IncidentConditions incident={incident} />
+                        </article>
+                    ))}
                     {assignments.length ? assignments.map(incident => <Assignment key={incident.id} incident={incident} team={selected} />) : (
                         <div className="panel flex min-h-56 flex-col items-center justify-center px-5 text-center">
                             <span className="mb-3 grid size-11 place-items-center rounded-xl bg-teal-50 text-brand"><Radio className="size-5" /></span>

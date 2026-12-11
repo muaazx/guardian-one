@@ -11,6 +11,7 @@ import type { Incident } from "@/lib/types";
 type FeedFilter = "All" | "Urgent" | "In Queue";
 
 function canPlayMedia(incident: Incident) {
+    if (incident.id.startsWith("SOS-")) return false;
     const type = incident.type?.toLowerCase();
     if (type !== "audio" && type !== "video" && type !== "image") return false;
     return /^\/(?!\/)|^https:\/\//i.test(incident.raw_input) || incident.raw_input.startsWith(`data:${type}/`);
@@ -43,6 +44,7 @@ export function SignalFeed() {
     function renderIncident(incident: Incident, compact = false) {
         const title = incidentTitle(incident.id, incident.category);
         const priority = incident.priority && priorityLabels[incident.priority];
+        const isSOS = incident.id.startsWith("SOS-");
         const verification = verificationLabel(incident.verification_status);
         const hasMedia = canPlayMedia(incident);
         const openSource = hasMedia || !!incident.raw_input.trim();
@@ -60,7 +62,8 @@ export function SignalFeed() {
                     <time dateTime={incident.timestamp} className="ml-auto text-xs text-slate-500 tabular-nums">{timeLabel(incident.timestamp)}</time>
                 </div>
                 <h3 className="text-sm leading-snug font-extrabold text-slate-900">{title}</h3>
-                {!compact && <p className="line-clamp-2 text-[13px] leading-relaxed text-slate-600">{signalSummary(incident)}</p>}
+                {isSOS && <p className="text-xs font-medium text-slate-600">{incident.id}</p>}
+                {(!compact || isSOS) && <p className="line-clamp-2 text-[13px] leading-relaxed text-slate-600">{signalSummary(incident)}</p>}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-outline pt-2.5">
                     {hasMapLocation(incident) && !incident.manual_trace_required && (
                         <button type="button" aria-pressed={incident.id === focused} className="ui-link inline-flex items-center gap-1.5" onClick={() => {

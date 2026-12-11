@@ -1,3 +1,4 @@
+import type { VoiceReply } from "./voice-command";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { type Incident, type MissionReport, type AgentAuditLog } from "./types";
@@ -46,6 +47,8 @@ interface SimulationState {
     setActiveModel: (model: string | null) => void;
 
     // Voice Processing State
+    voiceReply: VoiceReply | null;
+    setVoiceReply: (reply: VoiceReply) => void;
     isVoiceProcessing: boolean;
     setIsVoiceProcessing: (isProcessing: boolean) => void;
 
@@ -81,6 +84,7 @@ const initialState = {
     agentAuditLogs: [] as AgentAuditLog[],
     activeAgent: null,
     activeModel: null,
+    voiceReply: null,
     isVoiceProcessing: false,
     activeAbortController: null,
     spotlightId: null,
@@ -181,6 +185,7 @@ export const useSimulationStore = create<SimulationState>()(
 
             setActiveAgent: (activeAgent) => set({ activeAgent }),
             setActiveModel: (activeModel) => set({ activeModel }),
+            setVoiceReply: (voiceReply) => set({ voiceReply }),
             setIsVoiceProcessing: (isVoiceProcessing) => set({ isVoiceProcessing }),
 
             activeAbortController: null,

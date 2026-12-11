@@ -1,6 +1,8 @@
 "use client";
 
 import { Activity, CheckCircle2, CircleHelp, Clock3, Sparkles } from "lucide-react";
+import { IncidentConditions } from "./IncidentConditions";
+import { VoiceReplyCard } from "./VoiceReplyCard";
 import { CommanderControls } from "./CommanderControls";
 import { useSimulationStore } from "@/lib/store";
 import { incidentTitle, timeLabel, verificationLabel } from "@/lib/incident-display";
@@ -44,6 +46,7 @@ export function ReasoningLog() {
                 <section aria-labelledby="ai-why" className="flex min-h-0 flex-col gap-2">
                     <h3 id="ai-why" className="shrink-0 text-sm font-extrabold">Why AI Flagged This</h3>
                     <div role="region" aria-label="Assessment details" tabIndex={0} className="panel min-h-0 overflow-y-auto overscroll-contain p-3 wrap-anywhere">
+                        <VoiceReplyCard />
                         {incident ? (
                             <>
                                 <p className="mb-2 text-sm font-bold">{incidentTitle(incident.id, incident.category)}</p>
@@ -55,6 +58,8 @@ export function ReasoningLog() {
                                         <li key={index} className="flex gap-2.5 text-[13px] leading-relaxed text-slate-700"><span aria-hidden="true" className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-teal-50 text-[10px] font-bold text-brand">{index + 1}</span>{item}</li>
                                     ))}</ul>
                                 ) : <p className="text-[13px] leading-relaxed whitespace-pre-line text-slate-700">{incident.reasoning_trace || "Assessment will appear after the report is reviewed."}</p>}
+                                {incident.original_report && incident.original_report !== incident.english_report && <details className="my-2 text-xs"><summary>Original SOS report</summary><p dir="auto" className="whitespace-pre-wrap">{incident.original_report}</p></details>}
+                                <div className="mt-2"><IncidentConditions incident={incident} /></div>
                                 {model && <p className="mt-3 border-t border-outline pt-2 text-xs font-medium text-slate-500">Powered by {model}</p>}
                             </>
                         ) : <p className="flex items-start gap-2 text-[13px] leading-relaxed text-slate-600"><CircleHelp className="mt-0.5 size-4 shrink-0 text-brand" /> AI will summarize evidence and explain any recommended action here as reports arrive.</p>}
