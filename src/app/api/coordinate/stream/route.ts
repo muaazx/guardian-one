@@ -7,6 +7,9 @@ import { triageIncident } from "@/agents/triage";
 import { saveStreamAssessment } from "@/lib/demo-database";
 import { GeminiExhaustedError, type GeminiAttempt } from "@/lib/gemini-client";
 import { fallbackAssessment } from "@/lib/incident-fallback";
+import { estimateCascade } from "@/lib/cascade-risk";
+import { incidentConditions } from "@/lib/environment";
+import { coordinateCell } from "@/lib/field-data";
 import type { Incident } from "@/lib/types";
 import { authorizeOperation } from "@/lib/supabase-server";
 
@@ -22,7 +25,8 @@ export async function POST(request: Request) {
     const denied = await authorizeOperation(request);
     if (denied) return denied;
     const incident: Incident | null = await request.json().catch(() => null);
-    if (!incident || typeof incident.raw_input !== "string" || typeof incident.id !== "string") {
+    if (!incident || typeof incident.raw_input !== "string" || typeof incident.id !== "string" ||
+        !incident.location || typeof incident.location.lat !== "number" || typeof incident.location.lng !== "number") {
         return Response.json({ error: "Invalid incident." }, { status: 400 });
     }
 
@@ -35,6 +39,7 @@ export async function POST(request: Request) {
         /^(?:data:(?:audio|video)\/)|\.(?:mp3|wav|m4a|ogg|flac|mov|mp4|webm|avi)$/i.test(incident.raw_input);
     const incidentDeadline = startedAt + (media ? 44_000 : 26_000);
     let completed: Incident | undefined;
+    const initialConditions = incidentConditions(incident);
     after(async () => { if (completed) await enrichIncident(completed); });
     const stream = new ReadableStream({
         async start(controller) {
@@ -55,12 +60,18 @@ export async function POST(request: Request) {
             });
 
             async function finish(result: Partial<Incident>) {
+                const complete = { ...incident!, ...result };
+                const sameLocation = coordinateCell(complete.location.lat, complete.location.lng) ===
+                    coordinateCell(incident!.location.lat, incident!.location.lng);
+                const conditions = await (sameLocation ? initialConditions : incidentConditions(complete));
+                const estimate = estimateCascade(complete, conditions);
+                if (!sameLocation || !result.cascade_risk_15m || !(conditions?.weather || conditions?.air)) Object.assign(result, estimate);
                 signal.throwIfAborted();
                 // Send the usable result even if the durable write is slow. The client also syncs its state.
                 emit({ type: "result", data: result, model_id: result.model_id, analysis_mode: result.analysis_mode });
                 try {
                     await saveStreamAssessment(incident!, result, signal);
-                    completed = { ...incident!, ...result };
+                    completed = { ...complete, ...result };
                 } catch {
                     if (!signal.aborted) console.warn("[DEMO] Streamed assessment could not be saved");
                 }

@@ -31,6 +31,8 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
         location: i.location?.address || (i.location?.lat ? `${i.location.lat.toFixed(4)}, ${i.location.lng.toFixed(4)}` : "Unknown"),
         assets: i.requires_human_auth && i.auth_status !== "APPROVED" ? [] : i.acknowledged_by ? [i.acknowledged_by] : i.assigned_assets || [],
         verification: i.verification_status,
+        cascade_risk_15m: i.cascade_risk_15m,
+        cascade_level: i.cascade_level,
         auth_status: i.requires_human_auth ? (i.auth_status || "N/A") : "N/A"
     }));
 

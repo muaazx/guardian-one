@@ -5,8 +5,8 @@ import { generateGemini } from "./gemini-client";
 export const stringField: Schema = { type: Type.STRING };
 export const enumField = (values: readonly string[]): Schema => ({ type: Type.STRING, enum: [...values] });
 
-export async function interpretReport(prompt: string, text: string, media: Part | undefined, properties: Record<string, Schema>, agent: string, signal: AbortSignal) {
-    const contents = [{ text: JSON.stringify({ report: text }) }, ...(media ? [media] : [])];
+export async function interpretReport(prompt: string, text: string, media: Part | undefined, properties: Record<string, Schema>, agent: string, signal: AbortSignal, context?: string) {
+    const contents = [{ text: JSON.stringify({ report: text, currentConditions: context }) }, ...(media ? [media] : [])];
     const answer = await generateGemini({ contents, config: {
         systemInstruction: prompt,
         responseMimeType: "application/json",

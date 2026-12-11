@@ -58,6 +58,12 @@ function Assignment({ incident, team }: { incident: Incident; team: Team }) {
         showNotification("Backup requested.", "success");
     }
 
+    function resolve() {
+        const { updateIncident, showNotification } = useSimulationStore.getState();
+        updateIncident(incident.id, { responder_status: "RESOLVED" });
+        showNotification("Assignment marked resolved.", "success");
+    }
+
     return (
         <article className="panel space-y-3 p-4 sm:p-5">
             <div className="flex flex-wrap items-center gap-2">
@@ -75,7 +81,10 @@ function Assignment({ incident, team }: { incident: Incident; team: Team }) {
             <div className="flex flex-wrap gap-2 border-t border-outline pt-3">
                 {!accepted && <button type="button" className="ui-button ui-primary" onClick={accept}><Navigation className="size-4" /> Accept &amp; En Route</button>}
                 {mapsUrl && <a className="ui-button text-blue-700" href={mapsUrl} target="_blank" rel="noopener noreferrer"><ArrowUpRight className="size-4" /> Open in Google Maps</a>}
-                <button type="button" className="ui-button" onClick={backup} disabled={incident.backup_requested}><Headset className="size-4" /> {incident.backup_requested ? "Backup Requested" : "Request Backup"}</button>
+                {incident.responder_status !== "RESOLVED" && <button type="button" className="ui-button" onClick={backup} disabled={incident.backup_requested}><Headset className="size-4" /> {incident.backup_requested ? "Backup Requested" : "Request Backup"}</button>}
+                {incident.id.startsWith("SOS-") && accepted && incident.responder_status !== "RESOLVED" && (
+                    <button type="button" className="ui-button" onClick={resolve}><CheckCircle2 className="size-4" /> Mark Resolved</button>
+                )}
             </div>
         </article>
     );

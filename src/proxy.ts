@@ -5,6 +5,7 @@ import { loginDestination } from "@/lib/login-path";
 export async function proxy(request: NextRequest) {
     const path = request.nextUrl.pathname;
     if (path === "/api/health" || path === "/sos" || (path === "/api/sos" && request.method === "POST")) return NextResponse.next();
+    if (path === "/api/sos/status" && request.method === "GET") return NextResponse.next();
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

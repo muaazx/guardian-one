@@ -7,6 +7,8 @@ import { Type } from "@google/genai";
 import fs from "fs";
 import path from "path";
 import { isSeedMedia } from "@/lib/seed-media";
+import { cascadeFields, cascadeInstruction, modelCascade, telemetryForModel } from "@/lib/cascade-risk";
+import { incidentConditions } from "@/lib/environment";
 
 import { extractAndParseJSON } from "@/lib/gemini-utils";
 
@@ -118,6 +120,7 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
     Signal Metadata (GPS/Cell Tower): ${JSON.stringify(signalMetadata)}
     Description/Alert: ${incident.mission_context || "N/A"}
     Raw Input: ${incident.raw_input.substring(0, 500)}...
+    Current conditions at supplied coordinates: ${telemetryForModel(await incidentConditions(incident))}
     
     Analyze this signal and provide your assessment in JSON format.
     `;
@@ -179,7 +182,7 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
         const generation = await generateGemini({
             contents: contents,
             config: {
-                systemInstruction: systemInstruction,
+                systemInstruction: systemInstruction + cascadeInstruction,
                 tools: [{ googleSearch: {} }], // Enable Grounding for location fallback
                 responseSchema: {
                     type: Type.OBJECT,
@@ -208,9 +211,11 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
                             }
                         },
                         location_source: { type: Type.STRING, enum: ["SPOKEN", "VISUAL_LANDMARK", "SIGNAL_TRIANGULATION", "MANUAL_TRACE_REQUIRED", "UNKNOWN"] },
-                        manual_trace_required: { type: Type.BOOLEAN }
+                        manual_trace_required: { type: Type.BOOLEAN },
+                        ...cascadeFields,
                     },
-                    required: ["priority", "verification_status", "category", "reasoning_trace", "display_reasoning", "location_source"],
+                    required: ["priority", "verification_status", "category", "reasoning_trace", "display_reasoning", "location_source",
+                        "cascade_risk_15m", "cascade_level"],
                 },
             },
         }, { agent: "Triage", incidentId: incident.storage_id, ...options });
@@ -218,6 +223,7 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
         if (result.reasoning_trace) onThought?.(result.reasoning_trace);
 
         const responseObj: Partial<Incident> = {
+            ...modelCascade(result),
             model_id: generation.model_id,
             priority: result.priority,
             category: result.category,

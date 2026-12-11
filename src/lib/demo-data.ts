@@ -5,6 +5,7 @@ const detailKeys = [
     "flood_level", "assigned_assets", "mission_context", "people_safety", "extracted_address",
     "extracted_lat", "extracted_lng", "is_override", "command_intent", "auth_status", "auth_timeout_at",
     "grounding_queries", "nearby_places", "original_report", "english_report", "detected_language", "requires_logistics", "suggested_asset_type",
+    "citizen_guidance", "cascade_risk_15m", "cascade_level",
     "responder_status", "acknowledged_at", "acknowledged_by", "backup_requested", "backup_requested_by",
     "backup_requested_at", "location_source", "manual_trace_required", "location_ambiguity",
     "conflicting_location",

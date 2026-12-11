@@ -49,6 +49,8 @@ Create a Blueprint from the repository using [render.yaml](render.yaml). Enter t
 
 ### Live SOS, voice commands, and field data
 
+- After submitting, the **Live Rescue Tracker** follows the report through operator review, dispatch, and responder acceptance. Tracker access stays in the submitting browser tab. The tracker lists nearby facilities from Google Maps or opens a Maps search.
+- **15-Min Cascade Forecast** is a planning estimate based on the report and current conditions. Field Conditions uses Google first and falls back to Open-Meteo for missing weather or air quality.
 - **Live SOS QR** opens the public `/sos` link. Intake accepts a message, a short voice recording, or an attachment up to 6 MB. Critical reports wait for operator approval. The page does not contact emergency services.
 - **Hold to Speak Command** records up to 15 seconds in WebM or MP4. The adjacent text button offers typing and browser speech-to-text. Try “Status brief,” “Focus Georgetown,” or “Dispatch ground to Georgetown.” An approved dispatch uses the existing Supabase dispatch flow.
 - Enable the **Weather API** and **Air Quality API** on a Google Maps Platform project to show field telemetry. Optionally set the server-only `GOOGLE_MAPS_API_KEY` with both API scopes. Otherwise the server tries the configured browser Maps key, which may be restricted from server requests. Live telemetry uses a ten-minute in-process cache.

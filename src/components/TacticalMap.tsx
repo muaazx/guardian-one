@@ -71,6 +71,7 @@ function ApprovalBanner({ incident }: { incident: Incident }) {
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800"><ShieldAlert className="size-5" /></span>
             <div className="min-w-[8rem] flex-1">
                 <h2 className="text-sm font-extrabold">Approval Needed{team ? ` · ${team}` : ""}</h2>
+                {incident.id.startsWith("SOS-") && <span className="text-xs font-semibold text-amber-950">{incident.id}</span>}
                 <p className="mt-0.5 text-xs text-amber-950">{incidentTitle(incident.id, incident.category)}{secondsLeft === 0 ? " · Awaiting operator decision" : secondsLeft !== null && ` · ${secondsLeft}s remaining`}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -246,7 +247,7 @@ export function TacticalMap() {
     const selected = incidents.find(incident => incident.id === focused) ??
         incidents.find(incident => incident.id === spotlight) ?? incidents.at(-1);
     const mapsUrl = selectedPin && incidentMapsUrl(selectedPin);
-    const pending = incidents.find(incident => incident.auth_status === "PENDING");
+    const pending = selected?.auth_status === "PENDING" ? selected : incidents.find(incident => incident.auth_status === "PENDING");
     const activeAlerts = incidents.filter(incident => incident.status !== "RESOLVED").length;
 
     return (

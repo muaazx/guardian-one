@@ -1,9 +1,11 @@
 "use client";
 
 import { MapPin, Mic, ShieldAlert, Upload } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { LiveRescueTracker } from "@/components/LiveRescueTracker";
 import { useAudioCapture } from "@/hooks/useAudioCapture";
+import { trackingStorageKey, type CitizenStatus, type TrackingAccess } from "@/lib/sos-tracking";
 
 const cities = {
     Georgetown: [38.9076, -77.0723],
@@ -19,7 +21,25 @@ export default function SOSPage() {
     const [media, setMedia] = useState<File>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
-    const [receipt, setReceipt] = useState<{ reference: string; review: string }>();
+    const [access, setAccess] = useState<TrackingAccess>();
+    const [initial, setInitial] = useState<CitizenStatus>();
+
+    useEffect(() => {
+        try {
+            const stored = JSON.parse(sessionStorage.getItem(trackingStorageKey) ?? "null");
+            if (typeof stored?.incidentId === "string" && typeof stored?.trackingToken === "string") setAccess(stored);
+        } catch { /* The tracker can still be used while this page is open. */ }
+    }, []);
+
+    function reset() {
+        try { sessionStorage.removeItem(trackingStorageKey); } catch { /* Storage may be disabled. */ }
+        setAccess(undefined);
+        setInitial(undefined);
+        setText("");
+        setMedia(undefined);
+        setLocation(undefined);
+        setError("");
+    }
 
     function locate() {
         if (!navigator.geolocation) { setError("Location is unavailable. You can still send a report."); return; }
@@ -48,8 +68,12 @@ export default function SOSPage() {
         try {
             const response = await fetch("/api/sos", { method: "POST", body: form, signal: AbortSignal.timeout(70_000) });
             const data = await response.json();
-            if (response.ok) setReceipt(data);
-            else setError(data.error || "Could not submit the report. Try again.");
+            if (response.ok) {
+                const credentials = { incidentId: data.incidentId, trackingToken: data.trackingToken };
+                try { sessionStorage.setItem(trackingStorageKey, JSON.stringify(credentials)); } catch { /* Storage may be disabled. */ }
+                setInitial(data);
+                setAccess(credentials);
+            } else setError(data.error || "Could not submit the report. Try again.");
         } catch { setError("Could not confirm submission. Contact emergency services if you need immediate help."); }
         finally { setBusy(false); }
     }
@@ -57,11 +81,12 @@ export default function SOSPage() {
     return (
         <main className="mx-auto min-h-dvh max-w-lg space-y-5 px-4 py-6 sm:py-10">
             <div className="flex items-center gap-3"><BrandMark /><span className="font-heading font-extrabold">Guardian One</span></div>
-            <div><h1 className="text-3xl font-extrabold tracking-tight">Send an SOS</h1><p className="mt-2 text-sm text-slate-600">Describe what happened in your own language. Command operators can review your report as it arrives.</p></div>
             <p className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><ShieldAlert className="mt-0.5 size-4 shrink-0" /> For immediate danger, call your local emergency number. Guardian One does not contact emergency services.</p>
-            {receipt ? (
-                <div role="status" className="panel space-y-2 p-5"><h2 className="font-extrabold">Report received</h2><p>Reference {receipt.reference}</p><p className="text-sm text-slate-600">{receipt.review === "manual" ? "Your original report is awaiting manual review." : "Your report is awaiting operator review."}</p></div>
+            {access ? (
+                <LiveRescueTracker key={access.incidentId} access={access} initial={initial} onReset={reset} />
             ) : (
+                <>
+                <div><h1 className="text-3xl font-extrabold tracking-tight">Send an SOS</h1><p className="mt-2 text-sm text-slate-600">Describe what happened in your own language. Command operators can review your report as it arrives.</p></div>
                 <form onSubmit={submit} className="panel space-y-4 p-4 sm:p-5">
                     <label className="block text-sm font-bold">What happened?
                         <textarea value={text} onChange={event => setText(event.target.value)} maxLength={2000} rows={4} className="mt-2 block w-full rounded-xl border border-outline px-3 py-2 text-base font-normal" placeholder="Describe the situation and where it is happening." />
@@ -88,6 +113,7 @@ export default function SOSPage() {
                     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                     <button className="ui-button ui-primary w-full" disabled={busy || recording || (!text.trim() && !media)}>{busy ? "Sending report…" : "Submit SOS"}</button>
                 </form>
+                </>
             )}
         </main>
     );

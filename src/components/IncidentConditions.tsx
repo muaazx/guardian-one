@@ -2,9 +2,10 @@
 
 import { CloudSun, ExternalLink, Wind } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { FieldConditions } from "@/lib/field-data";
+import { compass, telemetryProviders, type FieldConditions } from "@/lib/field-data";
 import { hasMapLocation } from "@/lib/incident-display";
 import type { Incident } from "@/lib/types";
+import { CascadeForecast } from "./CascadeForecast";
 
 const requests = new Map<string, Promise<FieldConditions | null>>();
 
@@ -28,8 +29,10 @@ export function IncidentConditions({ incident }: { incident: Incident }) {
         if (!coordinates) return;
         const key = coordinates;
         let current = true;
-        void readWeather(key).then(value => { if (current) setResult({ key, value }); });
-        return () => { current = false; };
+        const refresh = () => void readWeather(key).then(value => { if (current) setResult({ key, value }); });
+        refresh();
+        const timer = setInterval(refresh, 10 * 60_000);
+        return () => { current = false; clearInterval(timer); };
     }, [coordinates]);
 
     const current = result?.key === coordinates ? result : undefined;
@@ -37,9 +40,12 @@ export function IncidentConditions({ incident }: { incident: Incident }) {
     const air = current?.value?.air;
     const advisory = incident.required_asset === "AIR" && Math.max(weather?.wind ?? 0, weather?.gust ?? 0) >= 40;
     const places = incident.nearby_places ?? [];
+    const direction = compass(weather?.direction);
+    const providers = [...new Set([weather?.provider, air?.provider].filter(Boolean))];
 
     return (
         <div className="space-y-2 text-xs">
+            <CascadeForecast forecast={incident} />
             {places.length > 0 && (
                 <section aria-label="Nearby facilities" className="rounded-lg border border-outline bg-white p-2.5">
                     <h4 className="mb-1 font-semibold">Nearby facilities</h4>
@@ -61,11 +67,17 @@ export function IncidentConditions({ incident }: { incident: Incident }) {
                     <h4 className="mb-1 flex items-center gap-1.5 font-semibold"><CloudSun className="size-4 text-brand" /> Field Conditions</h4>
                     {!weather && !air && <p className="text-slate-600">{current ? "Live telemetry unavailable" : "Checking live telemetry…"}</p>}
                     {weather && <p className="text-slate-700">{[weather.condition, weather.temperature == null ? null : `${weather.temperature}°C`,
-                        weather.wind == null ? null : `Wind ${weather.wind} km/h`, weather.gust == null ? null : `Gusts ${weather.gust} km/h`,
+                        weather.wind == null ? null : `Wind ${weather.wind} km/h${direction ? " from " + direction : ""}`, weather.gust == null ? null : `Gusts ${weather.gust} km/h`,
                         weather.visibility == null ? null : `Visibility ${weather.visibility} km`].filter(Boolean).join(" · ")}</p>}
-                    {air && <p className="text-slate-700">{[`AQI ${air.aqi}`, air.index, air.category, air.pollutant].filter(Boolean).join(" · ")}</p>}
+                    {air && <p className="text-slate-700">{[`AQI ${air.aqi}`, air.index, air.category, air.pollutant,
+                        air.concentrations?.pm25 != null ? `PM2.5 ${air.concentrations.pm25} µg/m³` : null].filter(Boolean).join(" · ")}</p>}
                     {air?.advice && <details><summary className="cursor-pointer text-slate-600">Air-quality health note</summary><p className="mt-1">{air.advice}</p></details>}
                     {advisory && <p className="mt-1 flex items-center gap-1 text-amber-900"><Wind className="size-3" /> Air Rescue wind advisory · check flight limits</p>}
+                    {providers.length > 0 && <p className="mt-1 flex flex-wrap gap-x-2 text-slate-600">
+                        {providers.map(provider => provider === telemetryProviders.openMeteo
+                            ? <a key={provider} className="underline underline-offset-2" href={air?.provider === provider ? "https://open-meteo.com/en/docs/air-quality-api" : "https://open-meteo.com/en/docs"} target="_blank" rel="noreferrer">{provider}{air?.provider === provider ? " · CAMS" : ""}</a>
+                            : <span key={provider}>{provider}</span>)}
+                    </p>}
                 </section>
             )}
         </div>

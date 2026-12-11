@@ -7,6 +7,7 @@ import { dispatchedTeams, incidentTitle, priorityLabels, verificationLabel, word
 import { useSimulationStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { MissionReport, Priority } from "@/lib/types";
+import { CascadeForecast } from "./CascadeForecast";
 
 const subscribe = () => () => {};
 
@@ -101,7 +102,10 @@ export function MissionReportModal() {
                                         const priority = priorityLabels[row.priority as Priority];
                                         const verification = verificationLabel(row.verification);
                                         return <tr key={row.id}>
-                                            <th scope="row" className="px-3 py-2.5 font-semibold">{incidentTitle(row.id, row.category)}</th>
+                                            <th scope="row" className="px-3 py-2.5 align-top font-semibold">
+                                                {incidentTitle(row.id, row.category)}
+                                                {row.cascade_risk_15m && <div className="mt-2 font-normal"><CascadeForecast forecast={row} /></div>}
+                                            </th>
                                             <td className="px-3 py-2.5">{priority ? <span className={cn("pill text-[11px]", priority.tone)}>{priority.label}</span> : "—"}</td>
                                             <td className="px-3 py-2.5"><span className={cn("pill text-[11px]", verification.tone)}>{verification.label}</span></td>
                                             <td className="px-3 py-2.5">{row.dispatched.join(", ") || "—"}</td>

@@ -8,6 +8,8 @@ import fs from "fs";
 import path from "path";
 import { isSeedMedia } from "@/lib/seed-media";
 import { extractAndParseJSON } from "@/lib/gemini-utils";
+import { cascadeFields, cascadeInstruction, modelCascade, telemetryForModel } from "@/lib/cascade-risk";
+import { incidentConditions } from "@/lib/environment";
 
 
 
@@ -109,6 +111,7 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
     ID: ${incident.id}
     Location: ${incident.location.address}
     Description/Alert: ${incident.mission_context || "N/A"}
+    Current conditions at supplied coordinates: ${telemetryForModel(await incidentConditions(incident))}
     
     Analyze the attached media feed.
     `;
@@ -128,7 +131,7 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
         const generation = await generateGemini({
             contents: contents,
             config: {
-                systemInstruction: systemInstruction,
+                systemInstruction: systemInstruction + cascadeInstruction,
                 responseMimeType: "application/json",
                 responseSchema: {
                     type: Type.OBJECT,
@@ -159,9 +162,11 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
                         },
                         location_source: { type: Type.STRING, enum: ["VISUAL_LANDMARK", "UNKNOWN"] },
                         is_authentic: { type: Type.BOOLEAN },
-                        priority: { type: Type.STRING, enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"] }
+                        priority: { type: Type.STRING, enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+                        ...cascadeFields,
                     },
-                    required: ["flood_level", "structural_damage", "reasoning_trace", "display_reasoning", "category", "requires_logistics", "is_authentic", "priority"],
+                    required: ["flood_level", "structural_damage", "reasoning_trace", "display_reasoning", "category", "requires_logistics",
+                        "is_authentic", "priority", "cascade_risk_15m", "cascade_level"],
                 },
                 tools: [{ googleSearch: {} }]
             },
@@ -198,6 +203,7 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
         console.log(`[SURVEILLANCE] ========================================`);
 
         const responseObj: Partial<Incident> = {
+            ...modelCascade(result),
             model_id: generation.model_id,
             verification_status: generation.grounded && result.is_authentic === true ? "VERIFIED" : "UNVERIFIED",
             flood_level: result.flood_level,

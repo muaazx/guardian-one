@@ -1,8 +1,10 @@
 import type { GroundedPlace } from "./field-data";
+import type { CascadeRisk } from "./cascade-risk";
+import type { CitizenStatus } from "./sos-tracking";
 
 export type Priority = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
-export interface Incident {
+export interface Incident extends Partial<CascadeRisk> {
     id: string;
     storage_id?: string;
     type?: "AUDIO" | "VIDEO" | "TEXT" | "COMMAND" | "IMAGE";
@@ -39,6 +41,7 @@ export interface Incident {
     nearby_places?: GroundedPlace[];
     original_report?: string;
     english_report?: string;
+    citizen_guidance?: Pick<CitizenStatus, "originalLanguage" | "survivalSteps">;
     grounding_queries?: string[]; // Google Search terms used
     required_asset?: 'AIR' | 'MARINE' | 'GROUND' | 'General';
     detected_language?: string;
@@ -130,5 +133,7 @@ export interface MissionReport {
         assets: string[];
         auth_status: string;
         verification?: Incident["verification_status"];
+        cascade_risk_15m?: CascadeRisk["cascade_risk_15m"];
+        cascade_level?: CascadeRisk["cascade_level"];
     }[];
 }
