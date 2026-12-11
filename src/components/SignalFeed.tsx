@@ -377,6 +377,10 @@ export function SignalFeed({ className }: { className?: string }) {
                                                         </div>
                                                     )}
 
+                                                    {incident.model_id && (
+                                                        <p className="text-[10px] font-mono text-zinc-400">Model {incident.model_id}</p>
+                                                    )}
+
                                                     {/* TACTICAL ANALYSIS: Prioritize clean display_reasoning bullets */}
                                                     {(incident.display_reasoning && incident.display_reasoning.length > 0) ? (
                                                         <div className="bg-gradient-to-b from-zinc-900 to-black border border-white/5 rounded p-3">

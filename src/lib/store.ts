@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { type Incident, type MissionReport, type AgentAuditLog } from "./types";
+import { sharedDemoEnabled, writeDemo } from "./demo-sync";
 
 interface SimulationState {
     time: number;
@@ -15,7 +16,7 @@ interface SimulationState {
     addIncident: (incident: Incident) => void;
     updateIncident: (id: string, updates: Partial<Incident>) => void;
     addLog: (log: string) => void;
-    addAgentAuditLog: (log: AgentAuditLog) => void;
+    addAgentAuditLog: (log: AgentAuditLog, incidentId?: string) => void;
     isMockMode: boolean;
     setIsMockMode: (isMockMode: boolean) => void;
     focusedIncidentId: string | null;
@@ -84,9 +85,11 @@ const initialState = {
     processingBatch: [] as string[],
 };
 
+const cacheName = "guardian-one-simulation-store";
+
 export const useSimulationStore = create<SimulationState>()(
     persist(
-        (set) => ({
+        (set, get) => ({
             ...initialState,
             agentAuditLogs: initialState.agentAuditLogs,
 
@@ -114,23 +117,45 @@ export const useSimulationStore = create<SimulationState>()(
                 return { isPlaying };
             }),
 
-            addIncident: (incident) => set((state) => ({
-                incidents: [...state.incidents, incident],
-                logs: [...state.logs, `[${state.time}s] New Signal: ${incident.id}`]
-            })),
+            addIncident: (incident) => {
+                if (get().incidents.some(existing => existing.id === incident.id)) return;
+                const record = sharedDemoEnabled ? { ...incident, storage_id: crypto.randomUUID() } : incident;
+                set(state => ({
+                    incidents: [...state.incidents, record],
+                    logs: [...state.logs, `[${state.time}s] New Signal: ${record.id}`],
+                }));
+                writeDemo({ action: "insert", incident: record }, () => {
+                    get().showNotification("Could not add the signal to Supabase.", "error");
+                });
+            },
 
-            updateIncident: (id, updates) => set((state) => ({
-                incidents: state.incidents.map((inc) =>
-                    inc.id === id ? { ...inc, ...updates } : inc
-                )
-            })),
+            updateIncident: (id, updates) => {
+                const current = get().incidents.find(incident => incident.id === id);
+                if (!current) return;
+                const storageId = current.storage_id;
+                set(state => ({
+                    incidents: state.incidents.map(incident =>
+                        incident.id === id ? { ...incident, ...updates, id, storage_id: storageId } : incident
+                    ),
+                }));
+                if (storageId) {
+                    writeDemo({ action: "update", id: storageId, updates }, () => {
+                        get().showNotification("Could not sync the signal update.", "error");
+                    });
+                }
+            },
 
             addLog: (log) => set((state) => ({ logs: [...state.logs, log] })),
 
-            addAgentAuditLog: (log) => set((state) => {
-                // Also persist to the Mission Report if it exists, or prepare for it
-                return { agentAuditLogs: [...state.agentAuditLogs, log] };
-            }),
+            addAgentAuditLog: (log, incidentId) => {
+                set(state => ({ agentAuditLogs: [...state.agentAuditLogs, log] }));
+                const storageId = get().incidents.find(incident => incident.id === incidentId)?.storage_id;
+                if (storageId) {
+                    writeDemo({ action: "log", id: storageId, log }, () => {
+                        get().showNotification("Could not sync the agent log.", "error");
+                    });
+                }
+            },
 
             setIsMockMode: (isMockMode) => set({ isMockMode }),
 
@@ -165,13 +190,16 @@ export const useSimulationStore = create<SimulationState>()(
             processingBatch: [],
             setProcessingBatch: (processingBatch) => set({ processingBatch }),
 
-            resetSimulation: () => set(initialState),
+            resetSimulation: () => {
+                get().activeAbortController?.abort();
+                set({ ...initialState, isMicAuthorized: get().isMicAuthorized });
+            },
         }),
         {
-            name: "aegis-simulation-store", // Storage key
+            name: cacheName,
             storage: createJSONStorage(() => localStorage),
             // Persist only essential data, not transient UI states
-            partialize: (state) => ({
+            partialize: (state) => sharedDemoEnabled ? {} : ({
                 time: state.time,
                 isPlaying: state.isPlaying,
                 incidents: state.incidents,
@@ -186,9 +214,9 @@ export const useSimulationStore = create<SimulationState>()(
 );
 
 // Cross-Tab Synchronization: Listen for storage events from other tabs
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && !sharedDemoEnabled) {
     window.addEventListener("storage", (event) => {
-        if (event.key === "aegis-simulation-store" && event.newValue) {
+        if (event.key === cacheName && event.newValue) {
             try {
                 const newState = JSON.parse(event.newValue);
                 const currentState = useSimulationStore.getState();

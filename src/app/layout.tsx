@@ -1,4 +1,5 @@
 import { Geist, Geist_Mono } from "next/font/google";
+import { PROJECT_TAGLINE } from "@/lib/constants";
 import "./globals.css";
 
 
@@ -13,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "Project Aegis | Autonomous Response System",
-  description: "Civilian-to-Command Interface powered by Gemini 3",
+  title: "GUARDIAN ONE | Crisis Command",
+  description: PROJECT_TAGLINE,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

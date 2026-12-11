@@ -1,14 +1,15 @@
 "use server";
 
-import { ai } from "@/lib/gemini-client";
+import { generateGemini, type GeminiOptions } from "@/lib/gemini-client";
 import { MODELS } from "@/lib/constants";
 import { type Incident } from "@/lib/types";
 import { triageIncident } from "./triage";
 import { analyzeSurveillance } from "./surveillance";
 import { Type } from "@google/genai";
-import { generateContentWithRetry, extractAndParseJSON } from "@/lib/gemini-utils";
+import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 interface RoutingDecision {
+    model_id?: string;
     target_agent: "TRIAGE" | "SURVEILLANCE" | "LOGISTICS";
     confidence: number;
     reasoning: string;
@@ -18,10 +19,10 @@ interface RoutingDecision {
  * AI-driven routing using Gemini Flash.
  * Dynamically determines which specialized agent should handle the incident.
  */
-async function routeWithAI(incident: Incident): Promise<RoutingDecision | null> {
+async function routeWithAI(incident: Incident, options?: Pick<GeminiOptions, "signal" | "onAttempt">): Promise<RoutingDecision | null> {
     console.log(`[COORDINATOR] Invoking AI routing for ${incident.id}...`);
 
-    const systemInstruction = `You are the Aegis Coordinator. You are the "Traffic Cop" for an emergency response system.
+    const systemInstruction = `You are the GUARDIAN ONE Coordinator. You are the "Traffic Cop" for an emergency response system.
 Analyze the incoming incident data and route it to the correct specialized agent.
 
 Available agents:
@@ -52,7 +53,7 @@ ${incident.transcript_context ? `\n[ACTION REQUIRED]: User has provided context:
 Determine the target agent for this incident.`;
 
     try {
-        const response = await generateContentWithRetry(ai.models, {
+        const response = await generateGemini({
             model: MODELS.COORDINATOR,
             contents: prompt,
             config: {
@@ -63,7 +64,7 @@ Determine the target agent for this incident.`;
                     properties: {
                         target_agent: {
                             type: Type.STRING,
-                            description: "The agent to route to: TRIAGE, SURVEILLANCE, or LOGISTICS"
+                            enum: ["TRIAGE", "SURVEILLANCE", "LOGISTICS"]
                         },
                         confidence: {
                             type: Type.NUMBER,
@@ -77,20 +78,21 @@ Determine the target agent for this incident.`;
                     required: ["target_agent", "confidence", "reasoning"],
                 },
             },
-        });
-
-        const text = (typeof response.text === 'function') ? response.text() : (response.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+        }, { agent: "Coordinator", incidentId: incident.storage_id, ...options });
+        const text = response.text;
         const result = extractAndParseJSON(text);
         console.log(`[COORDINATOR] AI Routing Decision: ${result.target_agent} (confidence: ${result.confidence})`);
         console.log(`[COORDINATOR] AI Reasoning: ${result.reasoning}`);
 
         return {
+            model_id: response.model_id,
             target_agent: result.target_agent as RoutingDecision["target_agent"],
             confidence: result.confidence,
             reasoning: result.reasoning,
         };
     } catch (error: any) {
-        console.error(`[COORDINATOR] AI routing failed: ${error.message}`);
+        options?.signal?.throwIfAborted();
+        console.warn("[COORDINATOR] AI routing unavailable");
         return null; // Signal to use fallback
     }
 }
@@ -107,7 +109,7 @@ function getFallbackRouting(incident: Incident): RoutingDecision {
     const isVideo = incident.type === "VIDEO" || input.endsWith(".mp4") || input.endsWith(".mov") || input.endsWith(".avi");
     const isAudio = incident.type === "AUDIO" || input.endsWith(".mp3") || input.endsWith(".wav");
 
-    if (isVideo) {
+    if (isVideo || incident.type === "IMAGE") {
         target = "SURVEILLANCE";
         reasoning = "Fallback: Video input (inferred/explicit) routed to Surveillance Agent";
     } else if (isAudio || incident.type === "TEXT") {
@@ -121,6 +123,11 @@ function getFallbackRouting(incident: Incident): RoutingDecision {
     return { target_agent: target, confidence: 0.8, reasoning };
 }
 
+export async function routeSignal(incident: Incident, options?: Pick<GeminiOptions, "signal" | "onAttempt">) {
+    const routed = process.env.GEMINI_API_KEY ? await routeWithAI(incident, options) : null;
+    return routed ?? getFallbackRouting(incident);
+}
+
 /**
  * Parses user command directive to update internal state.
  */
@@ -130,7 +137,7 @@ async function parseDirective(incident: Incident): Promise<{ command_intent: str
     }
 
     const prompt = `
-        You are the Aegis Directive Parser.
+        You are the GUARDIAN ONE Directive Parser.
         Extract the commander's intent from this voice context: "${incident.transcript_context}"
         
         Output a JSON with:
@@ -139,14 +146,14 @@ async function parseDirective(incident: Incident): Promise<{ command_intent: str
     `;
 
     try {
-        const response = await generateContentWithRetry(ai.models, {
+        const response = await generateGemini({
             model: MODELS.COORDINATOR,
             contents: [{ text: prompt }],
             config: {
                 responseMimeType: "application/json"
             }
-        });
-        const text = (typeof response.text === 'function') ? response.text() : (response.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+        }, { agent: "Coordinator", incidentId: incident.storage_id });
+        const text = response.text;
         const result = extractAndParseJSON(text);
         return {
             command_intent: result.command_intent || "Executed",
@@ -170,7 +177,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
 
     // For Dual Analysis: Handle directive parsing separately if context exists
     let directiveResult: { command_intent: string, reasoning_trace: string } | null = null;
-    if (incident.transcript_context) {
+    if (incident.transcript_context && process.env.GEMINI_API_KEY) {
         directiveResult = await parseDirective(incident);
         // Inject context into description so specialists see it
         incident.mission_context = `[USER CONTEXT]: ${incident.transcript_context}\n${incident.mission_context || ""}`;
@@ -234,7 +241,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                                - auth_status: "APPROVED" | "DENIED" (ONLY if command explicitly authorizes/denies a pending action).
                         `;
 
-                    const response = await generateContentWithRetry(ai.models, {
+                    const response = await generateGemini({
                         model: MODELS.COORDINATOR,
                         contents: [{ text: textCommandPrompt }],
                         config: {
@@ -257,13 +264,13 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                                 }
                             }
                         }
-                    });
-
-                    const text = (typeof response.text === 'function') ? response.text() : (response.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+                    }, { agent: "Coordinator", incidentId: incident.storage_id });
+                    const text = response.text;
                     const result = extractAndParseJSON(text);
                     processedIncident = {
                         ...processedIncident,
                         ...result,
+                        model_id: response.model_id,
                         priority: "CRITICAL",
                         category: "COMMAND_OVERRIDE",
                         status: "RESOLVED"
@@ -296,8 +303,8 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                            - auth_status: "APPROVED" | "DENIED" (If applicable).
                      `;
 
-                    const response = await generateContentWithRetry(ai.models, {
-                        model: MODELS.COORDINATOR,
+                    const response = await generateGemini({
+                        model: MODELS.TRIAGE,
                         contents: [
                             { text: commandPrompt },
                             { inlineData: { mimeType: "audio/webm", data: incident.raw_input.split(',')[1] } }
@@ -322,13 +329,13 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
                                 }
                             }
                         }
-                    });
-
-                    const text = (typeof response.text === 'function') ? response.text() : (response.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+                    }, { agent: "Coordinator", incidentId: incident.storage_id });
+                    const text = response.text;
                     const result = extractAndParseJSON(text);
                     processedIncident = {
                         ...processedIncident,
                         ...result,
+                        model_id: response.model_id,
                         priority: "CRITICAL",
                         category: "COMMAND_OVERRIDE",
                         status: "RESOLVED"
@@ -344,6 +351,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
             // Try AI routing first (unless in simulation mode)
             if (process.env.GEMINI_API_KEY) {
                 routingDecision = await routeWithAI(incident);
+                if (routingDecision?.model_id) processedIncident.model_id = routingDecision.model_id;
             }
 
             // Fallback to deterministic routing if AI fails or no API key
@@ -433,6 +441,7 @@ export async function coordinateIncident(incident: Incident): Promise<Incident> 
             (processedIncident.priority === "HIGH" || processedIncident.priority === "CRITICAL") ||
             (processedIncident.flood_level === "SEVERE" || processedIncident.flood_level === "CRITICAL") ||
             (processedIncident.type === "COMMAND" && !commandWasReRouted) ||  // Only route commands that weren't re-routed
+            processedIncident.requires_human_auth === true ||
             processedIncident.requires_logistics === true ||
             processedIncident.suggested_asset_type?.includes("DRONE")
         );

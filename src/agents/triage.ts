@@ -1,30 +1,26 @@
 "use server";
 
-import { ai, generateThoughtSignature } from "@/lib/gemini-client";
+import { generateGemini, type GeminiOptions } from "@/lib/gemini-client";
 import { MODELS } from "@/lib/constants";
 import { type Incident } from "@/lib/types";
-import { ThinkingLevel, Type } from "@google/genai";
+import { Type } from "@google/genai";
 import fs from "fs";
 import path from "path";
+import { isSeedMedia } from "@/lib/seed-media";
 
-import { generateContentStreamWithRetry, extractAndParseJSON } from "@/lib/gemini-utils";
+import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 
-/**
- * Generate a real SHA-256 cryptographic signature for audit trail.
- * Creates a hash of reasoning + priority + timestamp as "Chain of Custody" proof.
- */
-
-export async function triageIncident(incident: Incident, onThought?: (thought: string) => void): Promise<Partial<Incident>> {
+export async function triageIncident(incident: Incident, onThought?: (thought: string) => void, options?: Pick<GeminiOptions, "signal" | "onAttempt">): Promise<Partial<Incident>> {
     if (!process.env.GEMINI_API_KEY) {
         console.error("[TRIAGE] GEMINI_API_KEY missing. Cannot proceed with Live Analysis.");
         return {
-            priority: "MEDIUM",
+            priority: incident.priority || "MEDIUM",
             category: "SYSTEM_OFFLINE",
             reasoning_trace: "System Offline: No AI API Key provided. Live analysis unavailable.",
             display_reasoning: ["System Offline", "API Key Missing", "Check Config"],
             status: "TRIAGED",
-            thought_signature: "ERROR-NO-KEY"
+            verification_status: "UNVERIFIED",
         };
     }
     console.log(`[TRIAGE] ========================================`);
@@ -37,7 +33,7 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
     console.log(`[TRIAGE] Raw input: ${incident.raw_input.substring(0, 100)}...`);
 
     const systemInstruction = `
-    You are an AI Triage Officer for Project Aegis.
+    You are an AI Triage Officer for GUARDIAN ONE.
     
     TASKS:
     1. Analyze the input for distress signals.
@@ -76,13 +72,11 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
       4. Set "location_source" to "SPOKEN" or "MANUAL_TRACE_REQUIRED".
       5. Mention the correction in "reasoning_trace".
 
-    PRIORITY RULES (STRICT BRAKE):
-    - NO EVIDENCE = NO ESCALATION: If the googleSearch tool (GROUNDING) returns NO evidence of a disaster in the reported area, or if official news contradicts the claim, you MUST set priority to LOW.
-    - FAKES & HISTORICAL: If your reasoning identifies the signal as likely fake, re-circulated footage, or a historical event, you MUST set priority to LOW.
-    - VERIFICATION PROTOCOL: If the signal is plausible but unverified by grounding, the MAXIMUM priority is MEDIUM. Request "DRONE_VERIFICATION".
-    - "Unknown Location" or "Signal Lost" incidents must NEVER be HIGH or CRITICAL. Max: MEDIUM.
-    - CRITICAL is reserved EXCLUSIVELY for real-time, verified life-threatening emergencies with corroborating evidence.
-    - If you are UNCERTAIN, default to MEDIUM, never HIGH or CRITICAL.
+    PRIORITY AND VERIFICATION:
+    - Rate urgency from the reported harm and time sensitivity. Reports of an imminent threat to life can be CRITICAL even when location or public confirmation is unavailable.
+    - Record verification independently. Use VERIFIED for relevant corroboration, HISTORICAL for evidence that the reported event is historical, and UNVERIFIED when there is no relevant corroboration.
+    - Missing or inconclusive Google Search coverage never reduces urgency. Request manual confirmation of an uncertain location or unverified report.
+    - Only affirmative evidence that the signal is false or historical can justify lowering urgency.
 
     8. DISPLAY REASONING (HUD BULLETS):
        - Generate exactly 3 short, telegraphic bullet points for tactical HUD display.
@@ -95,6 +89,7 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
     RESPONSE FORMAT (JSON):
     {
        "priority": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW",
+       "verification_status": "VERIFIED" | "UNVERIFIED" | "HISTORICAL",
        "category": "String",
        "reasoning_trace": "String (Step-by-step)",
        "display_reasoning": ["String", "String", "String"],
@@ -136,7 +131,7 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
         const isAudioFile = audioExtensions.some(ext => incident.raw_input.toLowerCase().endsWith(ext));
 
         // Robust audio file loading with production fallback
-        if (isAudioFile && incident.raw_input.startsWith("/")) {
+        if (isAudioFile && isSeedMedia(incident.raw_input)) {
             let audioData: string | Buffer = "";
             try {
                 const publicPath = path.join(process.cwd(), "public");
@@ -154,7 +149,6 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
                 };
                 const mimeType = mimeTypes[ext] || 'audio/mpeg';
 
-                // Safety check for Vercel environments
                 if (fs.existsSync(filePath)) {
                     audioData = fs.readFileSync(filePath).toString("base64");
                     contents.push({
@@ -177,32 +171,23 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
                     priority: "MEDIUM", // Default safety
                     category: "UNCERTAIN",
                     reasoning_trace: "AUDIO FILE LOAD ERROR: The system could not access the raw audio feed for analysis. Manual review required.",
-                    thought_signature: "ERROR-NO-SIG",
+                    verification_status: "UNVERIFIED",
                     status: "TRIAGED"
                 };
             }
         }
 
-        // Helper for cinematic typing effect
-        const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-        console.log(`[TRIAGE] Sending request to Gemini (Stream)...`);
-        console.log(`[TRIAGE] Payload (truncated):`, JSON.stringify(contents).substring(0, 500) + "...");
-
-        const resultStream = await generateContentStreamWithRetry(ai.models, {
+        const generation = await generateGemini({
             model: MODELS.TRIAGE,
             contents: contents,
             config: {
                 systemInstruction: systemInstruction,
                 tools: [{ googleSearch: {} }], // Enable Grounding for location fallback
-                thinkingConfig: {
-                    includeThoughts: true,
-                    thinkingLevel: ThinkingLevel.HIGH
-                },
                 responseSchema: {
                     type: Type.OBJECT,
                     properties: {
                         priority: { type: Type.STRING },
+                        verification_status: { type: Type.STRING, enum: ["VERIFIED", "UNVERIFIED", "HISTORICAL"] },
                         category: { type: Type.STRING },
                         reasoning_trace: { type: Type.STRING },
                         display_reasoning: {
@@ -227,77 +212,21 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
                         location_source: { type: Type.STRING, enum: ["SPOKEN", "VISUAL_LANDMARK", "SIGNAL_TRIANGULATION", "MANUAL_TRACE_REQUIRED", "UNKNOWN"] },
                         manual_trace_required: { type: Type.BOOLEAN }
                     },
-                    required: ["priority", "category", "reasoning_trace", "display_reasoning", "location_source"],
+                    required: ["priority", "verification_status", "category", "reasoning_trace", "display_reasoning", "location_source"],
                 },
             },
-        });
+        }, { agent: "Triage", incidentId: incident.storage_id, ...options });
+        const result = extractAndParseJSON(generation.text);
+        if (result.reasoning_trace) onThought?.(result.reasoning_trace);
 
-        console.log(`[TRIAGE] Response stream started`);
-
-        let fullText = "";
-        let collectedThoughts = "";
-
-        for await (const chunk of resultStream) {
-            const parts = chunk.candidates?.[0]?.content?.parts || [];
-            for (const part of parts) {
-                if (part.thought) {
-                    collectedThoughts += part.text;
-                    if (onThought && part.text) {
-                        // CINEMATIC SMOOTHING:
-                        // Stream small chunks to force the UI to animate
-                        const chunkText = part.text;
-                        for (let i = 0; i < chunkText.length; i += 5) {
-                            onThought(chunkText.slice(i, i + 5));
-                            await delay(15);
-                        }
-                    }
-                } else if (part.text) {
-                    fullText += part.text;
-                }
-            }
-        }
-
-        if (!fullText || !fullText.trim()) {
-            console.warn("[TRIAGE] Empty response from Gemini.");
-            throw new Error("Empty response from Gemini (Triage Analysis Failed)");
-        }
-
-        const rawText = fullText;
-        console.log(`[TRIAGE] Raw text: \n${rawText.substring(0, 500)}...`);
-
-        // Extracted thoughts are now in collectedThoughts variable
-        let extractedThoughts = collectedThoughts;
-
-        let result;
-        try {
-            result = extractAndParseJSON(rawText);
-        } catch (parseError: any) {
-            console.error("[TRIAGE] JSON Parse Failed. Raw text:", rawText);
-            throw new Error(`JSON Parse Failed: ${parseError.message}`);
-        }
-
-        // If we extracted genuine thoughts, use them for the "Glass Box" effect but don't overwrite the summary
-        if (extractedThoughts.length > 5) {
-            console.log("[TRIAGE] Captured internal monologue (thoughts)");
-            // We prioritize the model's actual internal monologue if captured
-            result.raw_thoughts = extractedThoughts.trim();
-        } else {
-            console.log("[TRIAGE] No separate thoughts captured, using reasoning_trace fallback");
-            result.raw_thoughts = result.reasoning_trace || "Analysis process implicitly handled.";
-        }
-
-        // Generate Signed Thought Proof (using the robust fallback in gemini-client)
-        const signature = generateThoughtSignature(result.raw_thoughts || result.reasoning_trace);
-
-        console.log(`[TRIAGE] Parsed result: `, result);
-
-        const responseObj: any = {
+        const responseObj: Partial<Incident> = {
+            model_id: generation.model_id,
             priority: result.priority,
             category: result.category,
             reasoning_trace: result.reasoning_trace, // The concise summary from JSON
             display_reasoning: result.display_reasoning || [], // HUD-ready bullet points
-            raw_thoughts: result.raw_thoughts,       // The deep thinking process
-            thought_signature: signature,
+            verification_status: generation.grounded && ["VERIFIED", "HISTORICAL"].includes(result.verification_status)
+                ? result.verification_status : "UNVERIFIED",
             detected_language: result.detected_language,
             status: "TRIAGED",
             requires_logistics: result.requires_logistics,
@@ -382,21 +311,16 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
         // BETTER APPROACH:
         // The `triageIncident` returns `Partial<Incident>`.
         // I should add `audit_logs` to `Incident` interface temporarily? No.
-        // I will add them to the `responseObj` as `_audit_logs` (casted) and the route will pick it up.
-        (responseObj as any)._audit_logs = result.audit_log_entries;
 
         return responseObj;
 
-    } catch (error: any) {
-        console.error(`[TRIAGE] ========================================`);
-        console.error(`[TRIAGE] ERROR analyzing incident: `, error.message);
-        console.error(`[TRIAGE] Error name: `, error.name);
-        console.error(`[TRIAGE] Full error: `, error);
-        console.error(`[TRIAGE] ========================================`);
-
+    } catch {
+        options?.signal?.throwIfAborted();
+        console.warn("[TRIAGE] Gemini analysis unavailable");
         return {
-            priority: "HIGH",
-            reasoning_trace: `Error in processing: ${error.message}. Defaulting to HIGH priority.`,
+            priority: incident.priority || "HIGH",
+            verification_status: "UNVERIFIED",
+            reasoning_trace: "Gemini triage unavailable. Signal flagged for manual review.",
             status: "TRIAGED"
         };
     }

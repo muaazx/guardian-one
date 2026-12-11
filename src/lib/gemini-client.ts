@@ -1,46 +1,130 @@
-import { GoogleGenAI } from "@google/genai";
-import crypto from "crypto";
+import { GoogleGenAI, ThinkingLevel, type GenerateContentParameters } from "@google/genai";
+import { setTimeout as delay } from "node:timers/promises";
+import { MODELS, ROUTING_MODELS, SPECIALIST_MODELS } from "./constants";
+import { serverDatabase } from "./demo-database";
 
-const apiKey = process.env.GEMINI_API_KEY;
+const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY || "unconfigured-demo",
+    httpOptions: { retryOptions: { attempts: 1 } },
+});
 
-if (!apiKey) {
-    console.warn("[GEMINI-CLIENT] Warning: GEMINI_API_KEY environment variable is missing. The system will run in TEST MODE with mocked AI responses.");
+export interface GeminiAttempt {
+    model_id: string;
+    status: number | null;
+    error_code: string | null;
+    grounding: boolean;
 }
 
-const globalForAi = globalThis as unknown as { gemini: GoogleGenAI };
+export interface GeminiOptions {
+    agent: string;
+    incidentId?: string;
+    signal?: AbortSignal;
+    onAttempt?: (attempt: GeminiAttempt) => void;
+}
 
-let aiInstance: GoogleGenAI;
+const errorCodes: Record<number, string> = {
+    400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 403: "PERMISSION_DENIED", 404: "NOT_FOUND",
+    408: "DEADLINE_EXCEEDED", 429: "RESOURCE_EXHAUSTED", 500: "INTERNAL",
+    502: "BAD_GATEWAY", 503: "UNAVAILABLE", 504: "DEADLINE_EXCEEDED", 529: "OVERLOADED",
+};
 
-if (globalForAi.gemini) {
-    console.log("[GEMINI-CLIENT] Reusing existing Gemini client instance ♻️");
-    aiInstance = globalForAi.gemini;
-} else {
-    console.log("[GEMINI-CLIENT] Initializing NEW Gemini client instance 🚀");
-    aiInstance = new GoogleGenAI({
-        apiKey: apiKey || "dummy-key-for-test",
-    });
-    // In development, save the instance to globalThis to prevent re-initialization on hot reload
-    if (process.env.NODE_ENV !== "production") {
-        globalForAi.gemini = aiInstance;
+function describeFailure(error: unknown, timedOut: boolean) {
+    const details = error as { status?: number; message?: string; name?: string };
+    const message = details?.message ?? "";
+    const reported = typeof details?.status === "number" ? details.status : Number(message.match(/"code"\s*:\s*(\d{3})/)?.[1]);
+    const status = Number.isInteger(reported) ? reported : null;
+    const code = timedOut || details?.name === "TimeoutError" ? "DEADLINE_EXCEEDED"
+        : status !== null ? errorCodes[status] ?? "REQUEST_FAILED"
+        : "NETWORK_ERROR";
+    const groundingError = (status === 400 || status === 403 || status === 429)
+        && /grounding|grounded generation|google[ _-]?search|search tool|tools?.*(?:response|schema)|(?:response|schema).*tools?/i.test(message);
+    return { status, code, groundingError };
+}
+
+async function recordGeneration({ agent, incidentId }: GeminiOptions, modelId: string, text: string) {
+    const db = incidentId ? serverDatabase() : null;
+    if (!db) return;
+    try {
+        const { error } = await db.from("agent_logs").insert({
+            incident_id: incidentId,
+            agent,
+            event_type: "gemini_response",
+            model_id: modelId,
+            summary: text.slice(0, 1200),
+        });
+        if (error) console.warn("[GEMINI] Could not save agent log", error.code);
+    } catch {
+        console.warn("[GEMINI] Could not save agent log");
     }
 }
 
-export const ai = aiInstance;
+export async function generateGemini(request: GenerateContentParameters, options: GeminiOptions) {
+    const isRouting = request.model === MODELS.COORDINATOR;
+    const chain = isRouting ? ROUTING_MODELS : SPECIALIST_MODELS;
+    const tokenBudget = isRouting ? 384 : 1400;
+    const config = request.config;
+    let tools = config?.tools;
+    let grounding = tools?.some(tool => "googleSearch" in tool) ?? false;
 
-import { MODELS } from "@/lib/constants";
+    for (const modelId of chain) {
+        let retried503 = false;
+        while (true) {
+            options.signal?.throwIfAborted();
+            const deadline = AbortSignal.timeout(11_000);
+            const abortSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+            const lite = modelId === "gemini-3.5-flash-lite" || modelId === "gemini-3.1-flash-lite";
+            let response;
+            try {
+                response = await ai.models.generateContent({
+                    ...request,
+                    model: modelId,
+                    config: {
+                        ...config,
+                        tools,
+                        abortSignal,
+                        maxOutputTokens: Math.min(config?.maxOutputTokens ?? tokenBudget, tokenBudget),
+                        responseMimeType: config?.responseMimeType ?? (config?.responseSchema ? "application/json" : undefined),
+                        thinkingConfig: { thinkingLevel: lite ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW },
+                    },
+                });
+            } catch (error) {
+                options.signal?.throwIfAborted();
+                const failure = describeFailure(error, deadline.aborted);
+                const attempt = { model_id: modelId, status: failure.status, error_code: failure.code, grounding };
+                options.onAttempt?.(attempt);
+                console.info("[GEMINI] Attempt", options.agent, attempt);
 
-if (!globalForAi.gemini) {
-    console.log("[GEMINI-CLIENT] Initialized with models:", MODELS);
-}
+                if (grounding && (failure.groundingError || failure.status === 429)) {
+                    tools = tools?.filter(tool => !("googleSearch" in tool));
+                    grounding = false;
+                    if (failure.groundingError || modelId === chain.at(-1)) continue;
+                    // A generic 429 cannot distinguish generation quota from Search quota.
+                    break;
+                }
+                if (failure.status === 503 && !retried503) {
+                    retried503 = true;
+                    await delay(1000 + Math.floor(Math.random() * 1000), undefined, { signal: options.signal });
+                    continue;
+                }
+                if ([408, 429, 500, 502, 503, 504, 529].includes(failure.status ?? 0)
+                    || failure.code === "DEADLINE_EXCEEDED" || failure.code === "NETWORK_ERROR") break;
+                throw new Error(`Gemini request failed (${failure.code})`);
+            }
 
-/**
- * Generates a cryptographic thought signature for audit trail integrity.
- * Uses HMAC-SHA256 to create a verifiable hash of the AI's reasoning process.
- * This serves as "Chain of Custody" proof that the reasoning wasn't tampered with.
- */
-export function generateThoughtSignature(reasoning: string, priority: string = "UNKNOWN", timestamp: number = Date.now()): string {
-    const secret = process.env.SECRET_KEY || "dev-secret-do-not-use-in-prod";
-    const data = `${reasoning}|${priority}|${timestamp}`;
-    const hmac = crypto.createHmac("sha256", secret).update(data).digest("hex");
-    return `HMAC:${hmac.substring(0, 16)}`;
+            const text = response.text?.trim();
+            const incomplete = response.candidates?.[0]?.finishReason === "MAX_TOKENS";
+            if (!text || incomplete) {
+                options.onAttempt?.({ model_id: modelId, status: 200, error_code: incomplete ? "MAX_TOKENS" : "EMPTY_RESPONSE", grounding });
+                break;
+            }
+            options.onAttempt?.({ model_id: modelId, status: 200, error_code: null, grounding });
+            await recordGeneration(options, modelId, text);
+            return {
+                text,
+                model_id: modelId,
+                grounded: grounding && Boolean(response.candidates?.[0]?.groundingMetadata?.groundingChunks?.length),
+            };
+        }
+    }
+    throw new Error("Gemini models unavailable for this request");
 }

@@ -2,6 +2,7 @@ export type Priority = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export interface Incident {
     id: string;
+    storage_id?: string;
     type?: "AUDIO" | "VIDEO" | "TEXT" | "COMMAND" | "IMAGE";
     raw_input: string; // URL or Base64 or Text
     timestamp: string;
@@ -15,9 +16,9 @@ export interface Incident {
     priority?: Priority;
     category?: string;
     reasoning_trace?: string;
+    model_id?: string;
     display_reasoning?: string[]; // 3 concise HUD-ready bullet points
     coordinator_trace?: string; // Routing decisions
-    thought_signature?: string; // Crypto-audit
     structural_damage?: string; // Surveillance
     flood_level?: string;      // Surveillance
     assigned_assets?: string[]; // Logistics
@@ -43,6 +44,7 @@ export interface Incident {
     acknowledged_at?: string;         // ISO timestamp when acknowledged
     acknowledged_by?: string;         // Unit identifier (e.g., "MARINE-DELTA-01")
     backup_requested?: boolean;       // Flag for backup request
+    backup_requested_by?: string;
     backup_requested_at?: string;     // ISO timestamp when backup was requested
     verification_status?: "VERIFIED" | "UNVERIFIED" | "HISTORICAL" | "PENDING"; // Grounding check
 
@@ -70,6 +72,7 @@ export interface Incident {
 
 export interface AgentAuditLog {
     agent: string;
+    model_id?: string;
     action: string;
     detail: string;
     timestamp: string;
@@ -83,6 +86,7 @@ export interface AgentResponse {
 
 export interface MissionReport {
     report_id: string;
+    model_id?: string;
     classification: "OFFICIAL" | "SECRET" | "TOP SECRET";
     incident_period: {
         start: string;

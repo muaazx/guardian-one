@@ -1,10 +1,10 @@
 "use server";
 
-import { ai } from "@/lib/gemini-client";
+import { generateGemini } from "@/lib/gemini-client";
 import { MODELS } from "@/lib/constants";
 import { type Incident, type MissionReport } from "@/lib/types";
 import { Type } from "@google/genai";
-import { generateContentWithRetry, extractAndParseJSON } from "@/lib/gemini-utils";
+import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 export async function generateMissionReport(incidents: Incident[], logs: string[]): Promise<MissionReport> {
     console.log("[REPORTER] Generating formal mission report...");
@@ -44,7 +44,7 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
     if (!process.env.GEMINI_API_KEY) {
         console.error("[REPORTER] GEMINI_API_KEY missing. Generating offline system report.");
         return {
-            report_id: `AEGIS-${new Date().toISOString().split('T')[0]}-OFFLINE-${String(Date.now()).slice(-4)}`,
+            report_id: `G1-SITREP-${new Date().toISOString().split('T')[0]}-OFFLINE-${String(Date.now()).slice(-4)}`,
             classification: "OFFICIAL",
             incident_period: {
                 start: startTime,
@@ -75,7 +75,7 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
     const recentLogs = logs.slice(-20); // Last 20 logs
     const contextLogs = [...new Set([...criticalLogs, ...recentLogs])].join("\n");
 
-    const prompt = `You are a professional Government Emergency Response Analyst for Project Aegis.
+    const prompt = `You are a professional Government Emergency Response Analyst for GUARDIAN ONE.
     
 MISSION STATISTICS:
 - Total Signals Processed: ${missionStats.total}
@@ -88,17 +88,16 @@ RECENT OPERATIONAL LOGS:
 ${contextLogs}
 
 Generate a formal After Action Report (AAR) in JSON format with the following fields:
-1. report_id: Format "AEGIS-[DATE]-[TYPE]-[NUMBER]"
-2. classification: "OFFICIAL" | "SECRET" | "TOP SECRET" (choose based on mission intensity)
-3. executive_summary: 2-3 sentence high-level overview of the operation.
-4. situational_assessment: Detailed professional assessment of the overall disaster response, effectiveness of AI-human coordination, and current status of the region.
+1. classification: "OFFICIAL" | "SECRET" | "TOP SECRET" (choose based on mission intensity)
+2. executive_summary: 2-3 sentence high-level overview of the operation.
+3. situational_assessment: Detailed professional assessment of the overall disaster response, effectiveness of AI-human coordination, and current status of the region.
 
 Avoid gamified language like "Performance Score" or "Lives Saved". Use professional, clinical, and authoritative tone.
 
 Return valid JSON only.`;
 
     try {
-        const response = await generateContentWithRetry(ai.models, {
+        const generation = await generateGemini({
             model: MODELS.REASONING,
             contents: prompt,
             config: {
@@ -106,26 +105,14 @@ Return valid JSON only.`;
                 responseSchema: {
                     type: Type.OBJECT,
                     properties: {
-                        report_id: { type: Type.STRING },
                         classification: { type: Type.STRING },
                         executive_summary: { type: Type.STRING },
                         situational_assessment: { type: Type.STRING }
                     }
                 }
             }
-        });
-
-        // Robust text extraction for @google/genai SDK
-        let text = "";
-        try {
-            text = (typeof response.text === 'function') ? response.text() : (response.candidates?.[0]?.content?.parts?.[0]?.text || "");
-        } catch (e) {
-            console.warn("[REPORTER] response.text() failed, trying manual extraction:", e);
-            text = response.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        }
-
-        console.log("[REPORTER] Raw response length:", text.length);
-
+        }, { agent: "Reporter", incidentId: incidents.findLast(incident => incident.storage_id)?.storage_id });
+        const text = generation.text;
         let data: any = {};
         if (text.length > 0) {
             try {
@@ -136,7 +123,8 @@ Return valid JSON only.`;
         }
 
         return {
-            report_id: data.report_id || `AEGIS-${new Date().toISOString().split('T')[0]}-OPS-${String(Date.now()).slice(-4)}`,
+            model_id: generation.model_id,
+            report_id: `G1-SITREP-${new Date().toISOString().split('T')[0]}-OPS-${String(Date.now()).slice(-4)}`,
             classification: (data.classification as any) || "OFFICIAL",
             incident_period: {
                 start: startTime,
@@ -165,7 +153,7 @@ Return valid JSON only.`;
         console.error("[REPORTER] Failed to generate report:", error);
 
         return {
-            report_id: `AEGIS-${new Date().toISOString().split('T')[0]}-ERR-${String(Date.now()).slice(-4)}`,
+            report_id: `G1-SITREP-${new Date().toISOString().split('T')[0]}-ERR-${String(Date.now()).slice(-4)}`,
             classification: "OFFICIAL",
             incident_period: {
                 start: startTime,

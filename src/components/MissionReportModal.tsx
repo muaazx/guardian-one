@@ -46,7 +46,7 @@ export function MissionReportModal() {
                                 </div>
                                 <div>
                                     <h2 className="text-3xl font-black uppercase tracking-tighter leading-none mb-1">Incident Report</h2>
-                                    <p className="text-sm font-bold text-zinc-500 uppercase">Emergency Response Management System // Project Aegis</p>
+                                    <p className="text-sm font-bold text-zinc-500 uppercase">Emergency Response Management System // GUARDIAN ONE</p>
                                     <div className="flex gap-4 mt-2">
                                         <div className="text-[10px] font-bold py-0.5 px-2 bg-zinc-100 border border-zinc-300 rounded-full">ID: {report.report_id}</div>
                                         <div className="text-[10px] font-bold py-0.5 px-2 bg-zinc-100 border border-zinc-300 rounded-full">STATUS: FINALIZED</div>
@@ -176,7 +176,7 @@ export function MissionReportModal() {
                             </h3>
                             <div className="bg-white p-8 border border-zinc-200 shadow-sm relative font-serif text-zinc-800 leading-relaxed">
                                 <div className="absolute top-4 right-4 text-[10px] font-bold text-zinc-300 pointer-events-none select-none">
-                                    SIGNED BY AEGIS CORE AI
+                                    {report.model_id || "OFFLINE REPORT"}
                                 </div>
                                 <div className="max-w-none prose prose-zinc whitespace-pre-wrap">
                                     {report.situational_assessment}
@@ -242,7 +242,7 @@ export function MissionReportModal() {
                                     <div className="w-12 h-px bg-zinc-900"></div>
                                     <span className="text-[10px] font-black uppercase text-zinc-400">Auth Signature</span>
                                 </div>
-                                <div className="font-serif italic text-2xl text-zinc-300 select-none">Project Aegis Oversight</div>
+                                <div className="font-serif italic text-2xl text-zinc-300 select-none">GUARDIAN ONE Oversight</div>
                             </div>
                             <div className="text-right space-y-1">
                                 <div className="text-[10px] font-black text-zinc-400 uppercase">Document Integrity Verified</div>

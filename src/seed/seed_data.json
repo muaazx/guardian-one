@@ -101,13 +101,15 @@
     },
     {
         "id": "EVT-AUTH-001",
-        "raw_input": "CRITICAL ALERT: MISSILE DEFENSE SYSTEM [AEGIS-7] REPORTING UNAUTHORIZED TARGET LOCK ON CIVILIAN AIRLINER AAL-992. CONFIRM ABORT SEQUENCE IMMEDIATELY.",
+        "raw_input": "EXERCISE G1-07: Floodwater has cut off a community shelter. Occupants are stranded on the upper floor. Confirm the simulated rescue-boat assignment.",
         "location": {
-            "lat": 38.8719,
-            "lng": -77.0563,
-            "address": "The Pentagon, Arlington, VA"
+            "lat": 38.9037,
+            "lng": -77.0677,
+            "address": "Georgetown Waterfront, Washington, DC"
         },
         "status": "PENDING",
-        "requires_human_auth": true
+        "requires_human_auth": true,
+        "priority": "CRITICAL",
+        "required_asset": "MARINE"
     }
 ]

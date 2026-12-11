@@ -1,27 +1,14 @@
 "use server";
 
-import { ai } from "@/lib/gemini-client";
+import { generateGemini, type GeminiOptions } from "@/lib/gemini-client";
 import { MODELS } from "@/lib/constants";
 import { type Incident } from "@/lib/types";
-import { ThinkingLevel, Type } from "@google/genai";
 
 
-import { generateContentStreamWithRetry, extractAndParseJSON } from "@/lib/gemini-utils";
-
-// Helper for cinematic typing effect
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 // The Logistics Agent routes assets and checks for road closures using Grounding.
-export async function manageLogistics(incident: Incident, onThought?: (thought: string) => void): Promise<Partial<Incident>> {
-    if (!process.env.GEMINI_API_KEY) {
-        console.error("[LOGISTICS] GEMINI_API_KEY missing. Cannot proceed with Live Logistics.");
-        return {
-            assigned_assets: ["NO_ACTION"],
-            reasoning_trace: "System Offline: No AI API Key provided. Logistics analysis unavailable.",
-            verification_status: "UNVERIFIED",
-            priority: "LOW"
-        };
-    }
+export async function manageLogistics(incident: Incident, onThought?: (thought: string) => void, options?: Pick<GeminiOptions, "signal" | "onAttempt">): Promise<Partial<Incident>> {
     console.log(`[LOGISTICS] Routing assets for incident ${incident.id} at ${incident.location.address || incident.location.lat + "," + incident.location.lng}...`);
 
     // We only run logistics for high priority items in this demo flow
@@ -43,6 +30,17 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
             };
         }
         // If APPROVED, we proceed to standard logic below...
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+        const demoRescue = incident.id === "EVT-AUTH-001" && incident.auth_status === "APPROVED";
+        return {
+            assigned_assets: demoRescue ? ["Rescue Boat"] : [],
+            reasoning_trace: demoRescue
+                ? "Simulated rescue boat assignment authorized."
+                : "Gemini unavailable. Logistics requires manual review.",
+            verification_status: "UNVERIFIED",
+        };
     }
 
     // Voice of God Override Logic
@@ -87,13 +85,13 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
          4. Recommend the best specific vehicle based on verification status and accessibility.
          5. PRIORITY RE-EVALUATION:
             - If verification_status is "HISTORICAL", you MUST downgrade the incident priority to "LOW".
-            - If "UNVERIFIED" but high-stakes, set priority to "MEDIUM".
+            - If "UNVERIFIED", preserve the incident priority. Missing search coverage does not reduce urgency.
             - Never allow a "HISTORICAL" event to remain "CRITICAL".
         `;
     }
 
     const systemInstruction = `
-    You are a Logistics Coordinator for Project Aegis.
+    You are a Logistics Coordinator for GUARDIAN ONE.
 
     ROLE:
     Your job is to route emergency assets (vehicles, boats, aircraft) to incidents based on:
@@ -131,81 +129,38 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
     `;
 
     try {
-        // ... existing code ...
-
-        const resultStream = await generateContentStreamWithRetry(ai.models, {
+        const generation = await generateGemini({
             model: MODELS.LOGISTICS,
             contents: [{ text: userPrompt }],
             config: {
                 systemInstruction: systemInstruction,
-                tools: [{ googleSearch: {} }], // Grounding enabled
-                thinkingConfig: {
-                    includeThoughts: true,
-                    thinkingLevel: ThinkingLevel.HIGH
-                }
+                tools: [{ googleSearch: {} }],
             },
-        });
-
-        let fullText = "";
-        let collectedThoughts = "";
-
-        for await (const chunk of resultStream) {
-            // Check for grounding metadata in stream chunks
-            const metadata = chunk.candidates?.[0]?.groundingMetadata;
-            if (metadata?.webSearchQueries) {
-                console.log(`[LOGISTICS] Grounding Queries:`, metadata.webSearchQueries);
-            }
-
-            const parts = chunk.candidates?.[0]?.content?.parts || [];
-            for (const part of parts) {
-                if (part.thought) {
-                    collectedThoughts += part.text;
-                    if (onThought && part.text) {
-                        // CINEMATIC SMOOTHING:
-                        const chunkText = part.text;
-                        for (let i = 0; i < chunkText.length; i += 5) {
-                            onThought(chunkText.slice(i, i + 5));
-                            await delay(15);
-                        }
-                    }
-                } else if (part.text) {
-                    fullText += part.text;
-                }
-            }
-        }
-
-        // ... (JSON parsing logic)
-        let result;
-        try {
-            result = extractAndParseJSON(fullText);
-        } catch (e) {
-            console.warn("[LOGISTICS] Failed to parse JSON, using fallback text parsing or defaults", fullText);
-            result = {
-                recommended_asset: incident.type === "COMMAND" ? "SYSTEM UPDATE" : "Standard Rescue Boat",
-                routing_notes: fullText.substring(0, 200),
-                road_status: "Manual check required due to parsing error."
-            };
-        }
-
-        // Store raw thoughts in custom field
-        (result as any).raw_thoughts = collectedThoughts.trim() || result.reasoning_trace;
-
+        }, { agent: "Logistics", incidentId: incident.storage_id, ...options });
+        const result = extractAndParseJSON(generation.text);
+        if (result.routing_notes) onThought?.(result.routing_notes);
+        const verification = generation.grounded && ["VERIFIED", "HISTORICAL"].includes(result.verification_status)
+            ? result.verification_status : "UNVERIFIED";
+        const assetKind = result.required_asset_type?.toUpperCase();
         return {
-            assigned_assets: [result.recommended_asset],
-            required_asset: (result.required_asset_type || "General").toUpperCase() as any,
+            model_id: generation.model_id,
+            assigned_assets: result.recommended_asset ? [result.recommended_asset] : [],
+            required_asset: assetKind === "AIR" || assetKind === "MARINE" || assetKind === "GROUND"
+                ? assetKind : incident.required_asset ?? "General",
             reasoning_trace: incident.auth_status === "APPROVED"
                 ? `[PROTOCOL ZERO SANCTIONED]: ACTION AUTHORIZED BY COMMANDER. ${result.routing_notes}`
                 : incident.type === "COMMAND"
                     ? `COMMAND EXECUTED: ${result.routing_notes}`
                     : result.routing_notes,
-            verification_status: result.verification_status || "UNVERIFIED",
-            priority: result.priority || incident.priority
+            verification_status: verification,
+            priority: verification === "HISTORICAL" ? "LOW" : incident.priority ?? result.priority,
         };
 
-    } catch (error) {
-        console.error("[LOGISTICS] Error managing logistics:", error);
+    } catch {
+        options?.signal?.throwIfAborted();
         return {
-            assigned_assets: ["Standard Response Vehicle (Fallback)"]
+            verification_status: "UNVERIFIED",
+            reasoning_trace: "Gemini logistics unavailable. Assignment requires manual review."
         };
     }
 }

@@ -320,6 +320,7 @@ export function TacticalMap({ className }: { className?: string }) {
     }, []);
 
     const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
+    const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
 
     const handleMapClick = (ev: MapMouseEvent) => {
         setSelectedIncidentId(null);
@@ -335,6 +336,14 @@ export function TacticalMap({ className }: { className?: string }) {
                 <span className="text-xs font-mono text-emerald-500 tracking-[0.2em] animate-pulse">
                     INITIALIZING SATELLITE UPLINK...
                 </span>
+            </div>
+        );
+    }
+
+    if (!apiKey || !mapId) {
+        return (
+            <div className={`grid place-items-center bg-zinc-950 text-sm text-zinc-400 ${className ?? ""}`}>
+                Add a Google Maps API key and map ID to load the tactical map.
             </div>
         );
     }
@@ -384,7 +393,7 @@ export function TacticalMap({ className }: { className?: string }) {
                         defaultCenter={center}
                         defaultZoom={13}
                         minZoom={4}
-                        mapId="5bb7b00777bfa38ac4774120"
+                        mapId={mapId}
                         disableDefaultUI={true}
                         clickableIcons={false}
                         className="h-full w-full"

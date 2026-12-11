@@ -1,6 +1,7 @@
 "use client";
 
 import { useDisasterSimulation } from "@/hooks/useDisasterSimulation";
+import { useDemoRealtime } from "@/hooks/useDemoRealtime";
 import { SignalFeed } from "@/components/SignalFeed";
 import { ReasoningLog } from "@/components/ReasoningLog";
 
@@ -11,6 +12,8 @@ import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { MissionReportModal } from "@/components/MissionReportModal";
+import { PROJECT_TAGLINE } from "@/lib/constants";
+import { resetSharedDemo } from "@/lib/demo-sync";
 
 const TacticalMap = dynamic(() => import("@/components/TacticalMap").then(mod => mod.TacticalMap), { ssr: false });
 
@@ -54,7 +57,9 @@ function StatCard({ label, value, colorClass, iconColorClass }: { label: string,
 }
 
 export default function ResponderView() {
+  useDemoRealtime();
   const { time, isPlaying } = useDisasterSimulation();
+  const [isResetting, setIsResetting] = useState(false);
   const {
     setIsPlaying,
     incidents,
@@ -74,12 +79,13 @@ export default function ResponderView() {
   const handleGenerateReport = async () => {
     if (isGeneratingReport) return;
     setIsGeneratingReport(true);
-    showNotification("Initializing Gemini 3 Auditor...", "info");
+    showNotification("Preparing mission report...", "info");
 
     try {
       // Dynamic import of server action if needed, or direct call
       const { generateMissionReport } = await import("@/agents/reporter");
       const generatedReport = await generateMissionReport(incidents, logs);
+      if (!useSimulationStore.getState().isMissionComplete) return;
       setReport(generatedReport);
       setIsReportOpen(true);
       showNotification("Report Generated Successfully", "success");
@@ -88,6 +94,19 @@ export default function ResponderView() {
       showNotification("Failed to generate report. Check console.", "error");
     } finally {
       setIsGeneratingReport(false);
+    }
+  };
+
+  const handleResetDemo = async () => {
+    setIsResetting(true);
+    try {
+      await resetSharedDemo(() => setIsPlaying(false));
+      useSimulationStore.getState().resetSimulation();
+      showNotification("Demo reset.", "success");
+    } catch {
+      showNotification("Could not reset the shared demo. Try again.", "error");
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -106,7 +125,7 @@ export default function ResponderView() {
     };
 
     const warmUpGemini = async () => {
-      console.log("[SYSTEM] Warming up Aegis AI Core...");
+      console.log("[SYSTEM] Warming up GUARDIAN ONE AI Core...");
       try {
         // We call our new GET handler to initialize the AI client and warm up model cache
         const res = await fetch("/api/coordinate/stream");
@@ -138,14 +157,14 @@ export default function ResponderView() {
             <div className="relative w-10 h-10 flex items-center justify-center">
               <div className="absolute inset-0 bg-gradient-to-tr from-emerald-500/20 to-cyan-500/20 rounded-lg border border-white/10 rotate-45"></div>
               <div className="absolute inset-0 border border-emerald-500/30 rounded-lg scale-75"></div>
-              <span className="relative font-black text-xl bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">A</span>
+              <span className="relative font-black text-lg bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">G1</span>
             </div>
             <div>
               <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-3">
-                PROJECT AEGIS
+                GUARDIAN ONE
                 <span className="px-1.5 py-0.5 rounded text-[9px] bg-white/10 text-zinc-400 font-mono border border-white/5">V2.0-ALPHA</span>
               </h1>
-              <p className="text-[10px] text-zinc-500 font-mono tracking-[0.2em] uppercase">Autonomous Civilian-to-Command Response System</p>
+              <p className="text-[10px] text-zinc-500 font-mono tracking-wide">{PROJECT_TAGLINE}</p>
             </div>
           </div>
 
@@ -188,6 +207,7 @@ export default function ResponderView() {
             </AnimatePresence>
 
             <button
+              disabled={isResetting}
               onClick={() => {
                 if (!isPlaying) {
                   // Starting new simulation - reset state
@@ -223,15 +243,13 @@ export default function ResponderView() {
             </button>
 
             <button
-              onClick={() => {
-                localStorage.removeItem("aegis-simulation-store");
-                window.location.reload();
-              }}
+              onClick={handleResetDemo}
+              disabled={isResetting}
               className="group relative px-3 py-2 rounded-lg font-mono text-xs font-bold tracking-widest transition-all duration-500 overflow-hidden border border-red-900/30 hover:border-red-500/50 text-red-500/50 hover:text-red-400 hover:bg-red-500/5 flex items-center gap-2"
-              title="WIPE DATABASE"
+              title="Reset Demo"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline text-[9px]">WIPE</span>
+              <span className="text-[9px]">{isResetting ? "RESETTING..." : "RESET DEMO"}</span>
             </button>
 
             <div className="flex flex-col items-end">

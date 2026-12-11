@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useSimulationStore } from "@/lib/store";
+import { useDemoRealtime } from "@/hooks/useDemoRealtime";
 import {
     CheckCircle2,
     ShieldAlert,
@@ -23,6 +24,7 @@ import { motion, AnimatePresence } from "framer-motion";
 type AssetRole = "AIR" | "MARINE" | "GROUND";
 
 export default function ResponderPage() {
+    useDemoRealtime();
     const { incidents } = useSimulationStore();
     const [activeRole, setActiveRole] = useState<AssetRole>("MARINE");
     const [currentTime, setCurrentTime] = useState(new Date());
@@ -67,7 +69,7 @@ export default function ResponderPage() {
                         <span className="w-1 h-1 bg-emerald-500 rounded-full animate-pulse" />
                         SYSTEM: OPERATIONAL
                     </span>
-                    <span className="hidden sm:inline">OS: AEGIS-TACTICAL-V2.1</span>
+                    <span className="hidden sm:inline">OS: GUARDIAN ONE</span>
                 </div>
                 <div className="flex items-center gap-4">
                     <span>{currentTime.toLocaleTimeString()}</span>
@@ -84,7 +86,7 @@ export default function ResponderPage() {
                         </div>
                         <div>
                             <h1 className="text-xl font-bold tracking-tighter text-white flex items-center gap-2">
-                                AEGIS <span className="text-emerald-500">RESPONDER</span>
+                                GUARDIAN ONE <span className="text-emerald-500">RESPONDER</span>
                             </h1>
                             <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Autonomous Triage Network</p>
                         </div>
@@ -154,7 +156,7 @@ export default function ResponderPage() {
             {/* Bottom System Info */}
             <footer className="fixed bottom-0 left-0 right-0 bg-zinc-950/80 backdrop-blur-md border-t border-zinc-900 p-2 text-center pointer-events-none">
                 <p className="text-[8px] font-mono text-zinc-700 uppercase tracking-[0.3em]">
-                    End-to-End Encryption Enabled | Protocol Zero Active | Gemini Logic Core
+                    Shared Demo | Protocol Zero | Gemini
                 </p>
             </footer>
         </div>
@@ -210,6 +212,7 @@ function IncidentTacticalCard({ incident, activeRole }: { incident: any; activeR
 
         updateIncident(incident.id, {
             backup_requested: true,
+            backup_requested_by: unitId,
             backup_requested_at: new Date().toISOString(),
         });
 
@@ -281,7 +284,7 @@ function IncidentTacticalCard({ incident, activeRole }: { incident: any; activeR
                     </div>
                     {/* GPS Coordinates Box - Now Interactive */}
                     <a
-                        href={`https://www.google.com/maps?q=${incident.location.lat},${incident.location.lng}`}
+                        href={`https://www.google.com/maps/search/?api=1&query=${incident.location.lat},${incident.location.lng}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="bg-zinc-900/80 border border-zinc-800 px-3 py-2 rounded-lg font-mono text-center flex flex-col justify-center hover:bg-emerald-500/10 hover:border-emerald-500/40 transition-all group/gps cursor-pointer"

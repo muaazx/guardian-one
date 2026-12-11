@@ -1,12 +1,12 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useSimulationStore } from "@/lib/store";
 import simulationData from "@/seed/seed_data.json";
-import { coordinateIncident } from "@/agents/coordinator";
+import { manageLogistics } from "@/agents/logistics";
 import { MODELS } from "@/lib/constants";
 import { type Incident } from "@/lib/types";
 
 // Worker Pool Configuration
-const MAX_CONCURRENT_WORKERS = 3;
+const MAX_CONCURRENT_WORKERS = 1;
 
 // Throttle interval for streaming updates (ms) - prevents UI glitches from rapid updates
 const STREAM_UPDATE_THROTTLE_MS = 50;
@@ -79,6 +79,7 @@ export function useDisasterSimulation() {
 
     // Track handled auths to prevent double-execution
     const handledAuthIds = useRef<Set<string>>(new Set());
+    const approvalInProgress = useRef(0);
 
     // Cleanup effect: When simulation STOPS, abort all ongoing work and reset refs
     useEffect(() => {
@@ -139,7 +140,8 @@ export function useDisasterSimulation() {
 
                 const incident: Incident = {
                     ...event,
-
+                    type: /\.(mp3|wav)$/i.test(event.raw_input) ? "AUDIO"
+                        : /\.(mp4|mov)$/i.test(event.raw_input) ? "VIDEO" : "TEXT",
                     status: "PENDING", // Initial state
                     timestamp: new Date().toISOString(),
                     responder_status: "PENDING" // Default responder status
@@ -212,18 +214,17 @@ export function useDisasterSimulation() {
             // Update processingBatch with ALL currently processing IDs (not just this batch)
             useSimulationStore.getState().setProcessingBatch(Array.from(processingIdsRef.current));
 
-            try {
-                // Create a master abort controller for this batch
-                masterAbortControllerRef.current = new AbortController();
-                const masterSignal = masterAbortControllerRef.current.signal;
+            masterAbortControllerRef.current ??= new AbortController();
+            const masterSignal = masterAbortControllerRef.current.signal;
 
+            try {
                 // Mark ALL batch incidents as ANALYZING immediately
                 for (const incident of batch) {
                     updateIncident(incident.id, { status: "ANALYZING" });
                 }
 
                 // Give the UI a tiny bit of time to reflect the ANALYZING state before heavy AI work
-                await new Promise(resolve => setTimeout(resolve, 50));
+                await new Promise(resolve => setTimeout(resolve, 200));
 
                 // ============================================================
                 // REAL-TIME STREAMING AI: Parallel processing with Hero focus
@@ -240,7 +241,7 @@ export function useDisasterSimulation() {
                             signal: abortSignal, // Attach abort signal
                         });
 
-                        if (!response.body) throw new Error("No response body");
+                        if (!response.ok || !response.body) throw new Error("Analysis response unavailable.");
 
                         const reader = response.body.getReader();
                         const decoder = new TextDecoder();
@@ -262,12 +263,13 @@ export function useDisasterSimulation() {
                                     if (event.type === "result") {
                                         result = { ...result, ...event.data };
                                     } else if (event.type === "audit_log") {
-                                        useSimulationStore.getState().addAgentAuditLog(event.entry);
+                                        useSimulationStore.getState().addAgentAuditLog(event.entry, incident.id);
                                     }
                                 } catch (e) { /* ignore */ }
                             }
                         }
 
+                        if (abortSignal.aborted) return;
                         // PROTOCOL ZERO CHECK (Background)
                         let authUpdates = {};
                         if (incident.requires_human_auth) {
@@ -310,7 +312,7 @@ export function useDisasterSimulation() {
                     const readerRef = { current: null as ReadableStreamDefaultReader<Uint8Array> | null };
 
                     // Declare outside try block so it's accessible in catch for abort handling
-                    let latestResult = { ...heroIncident, status: "ANALYZING" };
+                    let latestResult: Partial<Incident> = {};
 
                     try {
                         const response = await fetch("/api/coordinate/stream", {
@@ -320,7 +322,7 @@ export function useDisasterSimulation() {
                             signal: controller.signal // <--- Bind Signal
                         });
 
-                        if (!response.body) throw new Error("No response body");
+                        if (!response.ok || !response.body) throw new Error("Analysis response unavailable.");
 
                         const reader = response.body.getReader();
                         readerRef.current = reader;
@@ -354,7 +356,7 @@ export function useDisasterSimulation() {
                                             latestResult = { ...latestResult, ...event.data };
                                             break;
                                         case "audit_log":
-                                            useSimulationStore.getState().addAgentAuditLog(event.entry);
+                                            useSimulationStore.getState().addAgentAuditLog(event.entry, heroIncident.id);
                                             addLog(`[${time}s] [${event.entry.agent}] ${event.entry.action}`);
                                             break;
                                         case "error":
@@ -369,6 +371,7 @@ export function useDisasterSimulation() {
                             }
                         }
 
+                        if (masterSignal.aborted) return;
                         // Normal Completion
                         // Preserve result for potential override merge
                         partialResultRef.current = latestResult;
@@ -392,6 +395,7 @@ export function useDisasterSimulation() {
                         addLog(`[${time}s] [COORDINATOR] 🎯 Hero finalized: ${heroIncident.id}`);
 
                     } catch (error: any) {
+                        if (masterSignal.aborted || !useSimulationStore.getState().isPlaying) return;
                         if (error.name === "AbortError" || error.message?.includes("aborted")) {
                             // Preserve partial analysis before proceeding (for Issue 2 fix)
                             partialResultRef.current = latestResult;
@@ -435,6 +439,7 @@ export function useDisasterSimulation() {
                             const overrideResponse = await fetch("/api/coordinate/stream", {
                                 method: "POST",
                                 headers: { "Content-Type": "application/json" },
+                                signal: masterSignal,
                                 body: JSON.stringify({
                                     ...freshIncident,
                                     // FORCE ORIGINAL TYPE to ensure Coordinator routes correctly
@@ -477,7 +482,7 @@ export function useDisasterSimulation() {
                                                     overrideResult = event.data;
                                                     break;
                                                 case "audit_log":
-                                                    useSimulationStore.getState().addAgentAuditLog(event.entry);
+                                                    useSimulationStore.getState().addAgentAuditLog(event.entry, heroIncident.id);
                                                     addLog(`[${time}s] [${event.entry.agent}] ${event.entry.action}`);
                                                     break;
                                             }
@@ -497,7 +502,6 @@ export function useDisasterSimulation() {
 
                                 updateIncident(heroIncident.id, {
                                     ...preservedAnalysis,
-                                    ...freshIncident,
                                     ...overrideResult,
                                     reasoning_trace: `${cleanOriginalTrace}\n\n[COMMAND OVERRIDE]: ${overrideResult.command_intent || "Executed"}\n${overrideResult.reasoning_trace || ""}`.trim(),
                                     assigned_assets: mergedAssets,
@@ -507,6 +511,7 @@ export function useDisasterSimulation() {
                                 addLog(`[${time}s] [COORDINATOR] ✓ Override merged for ${heroIncident.id}`);
                             }
                         } catch (overrideError: any) {
+                            if (masterSignal.aborted) return;
                             console.error("Override pass failed:", overrideError);
                             addLog(`[${time}s] [COORDINATOR] ⚠️ Override pass failed: ${overrideError.message}`);
                             updateIncident(heroIncident.id, { status: "TRIAGED" });
@@ -534,29 +539,26 @@ export function useDisasterSimulation() {
 
                 // Wait for all background incidents to complete
                 await Promise.all(backgroundPromises);
-            } catch (error: any) {
-                console.error("[QUEUE] Critical error:", error);
-                // Mark all batch incidents as errored
-                for (const incident of batch) {
-                    updateIncident(incident.id, {
-                        status: "TRIAGED",
-                        priority: "HIGH",
-                        reasoning_trace: `Error: ${error.message || "Unknown processing error"}. Signal flagged for manual review.`
-                    });
+            } catch (error) {
+                if (!masterSignal.aborted) {
+                    console.error("[QUEUE] Analysis failed:", error);
+                    for (const incident of batch) {
+                        updateIncident(incident.id, {
+                            status: "TRIAGED",
+                            priority: incident.priority ?? "HIGH",
+                            verification_status: "UNVERIFIED",
+                            reasoning_trace: "Analysis unavailable. Signal flagged for manual review.",
+                        });
+                    }
                 }
             } finally {
-                // Release worker slots and clear processing IDs
-                activeWorkerCountRef.current -= batch.length;
-                for (const incident of batch) {
-                    processingIdsRef.current.delete(incident.id);
+                if (!masterSignal.aborted) {
+                    activeWorkerCountRef.current -= batch.length;
+                    for (const incident of batch) {
+                        processingIdsRef.current.delete(incident.id);
+                    }
+                    useSimulationStore.getState().setProcessingBatch(Array.from(processingIdsRef.current));
                 }
-
-                // Update UI batch to reflect remaining processing
-                // CRITICAL: Update this BEFORE clearing spotlight so UI doesn't see [Spotlight=null, Batch=HeroID]
-                const remainingBatch = Array.from(processingIdsRef.current);
-                useSimulationStore.getState().setProcessingBatch(remainingBatch);
-
-                // Note: Spotlight release moved up to ensure responsiveness
             }
         };
 
@@ -574,18 +576,25 @@ export function useDisasterSimulation() {
             );
 
             for (const inc of decidedIncidents) {
+                if (handledAuthIds.current.has(inc.id)) continue;
                 handledAuthIds.current.add(inc.id);
+                approvalInProgress.current++;
                 const isApproved = inc.auth_status === "APPROVED";
                 const actionLog = isApproved ? "✅ Authorization Verified" : "🚫 Authorization DENIED";
 
                 addLog(`[${time}s] [PROTOCOL ZERO] ${actionLog} for ${inc.id}. Processing decision...`);
 
                 try {
-                    const processed = await coordinateIncident({ ...inc, auth_status: inc.auth_status });
-                    updateIncident(inc.id, processed);
+                    const processed = await manageLogistics(inc);
+                    const current = useSimulationStore.getState().incidents.find(item => item.id === inc.id);
+                    if (!current || (current.storage_id ?? current.timestamp) !== (inc.storage_id ?? inc.timestamp)
+                        || current.auth_status !== inc.auth_status) continue;
+                    updateIncident(inc.id, { ...processed, auth_status: inc.auth_status });
                     addLog(`[${time}s] [LOGISTICS] Incident Resolution: ${inc.auth_status}`);
                 } catch (e) {
                     console.error("Error resuming decided incident", e);
+                } finally {
+                    approvalInProgress.current--;
                 }
             }
         };
@@ -645,7 +654,7 @@ export function useDisasterSimulation() {
         );
 
         // If there are pending auth incidents or pending triage/analysis, don't stop the mission yet
-        if (pendingAuthIncidents.length > 0 || pendingTriageIncidents.length > 0) {
+        if (pendingAuthIncidents.length > 0 || pendingTriageIncidents.length > 0 || approvalInProgress.current > 0) {
             return; // Keep running until all decisions are made and all incidents triaged
         }
 

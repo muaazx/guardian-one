@@ -311,8 +311,8 @@ export function ReasoningLog({ className }: { className?: string }) {
                         <div className="ml-auto flex items-center gap-2">
                             <span className="text-[9px] text-zinc-500 font-mono">
                                 {pendingIncident
-                                    ? (activeModel || MODELS.COORDINATOR)
-                                    : (latestTriaged?.type === "VIDEO" ? MODELS.SURVEILLANCE : MODELS.TRIAGE)}
+                                    ? (activeModel || pendingIncident.model_id || "Routing")
+                                    : (latestTriaged?.model_id || "Manual review")}
                             </span>
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
                                 {pendingIncident?.id || latestTriaged?.id}
@@ -387,7 +387,7 @@ export function ReasoningLog({ className }: { className?: string }) {
                                         <div className="border-l-2 border-emerald-500/30 pl-2 py-1 bg-emerald-500/5 rounded-r">
                                             <span className="text-emerald-500 font-bold uppercase text-[9px] block mb-1">Logistics: Grounded Deployment</span>
                                             <span className="text-zinc-400 text-[10px]">
-                                                Search-Grounding confirmed conditions. Deploying: <span className="text-emerald-400 font-bold">{latestTriaged.assigned_assets.join(", ")}</span>
+                                                Demo assignment <span className="text-emerald-400 font-bold">{latestTriaged.assigned_assets.join(", ")}</span>
                                             </span>
                                         </div>
                                     )}
@@ -516,8 +516,7 @@ export function ReasoningLog({ className }: { className?: string }) {
                                     </span>
                                 </div>
                                 <div className="text-[8px] text-zinc-700 font-mono flex items-center gap-1">
-                                    <span className="w-1 h-1 bg-emerald-500 rounded-full" />
-                                    {latestTriaged.thought_signature ? "HMAC-256 Audit Token" : "SIG-VERIFIED"}
+                                    {latestTriaged.verification_status ?? "PENDING"}
                                 </div>
                             </div>
                         )

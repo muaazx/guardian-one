@@ -1,95 +1,44 @@
-# 🛡️ Project Aegis: Autonomous Response System
+# GUARDIAN ONE
 
-> **"Civilian-to-Command" Decentralized Triage & Orchestration**
+Autonomous Multi-Agent Crisis Command. Built for the Golden Hour.
 
-Project Aegis is an Autonomous Triage Officer designed for mass casualty events (floods, fires, earthquakes). It replaces failing 911 infrastructure with decentralized AI agents that can process multimodal inputs, prioritize life-saving actions, and coordinate resources in real-time.
+GUARDIAN ONE is a hackathon simulation for triaging distress signals and coordinating civilian response. The command dashboard shows the incoming queue, map, agent activity, Protocol Zero approvals, and a printable mission report. Open `/responder` on a second device to follow Air, Marine, or Ground assignments and acknowledge or request backup.
 
----
+## Run locally
 
-## 🚀 Mission & Narrative
+Use Node.js 24.
 
-In a crisis, communication infrastructure is the first to fail. Project Aegis provides a **"Simulation-First"** resilient layer that doesn't rely on live, flaky APIs. Instead, it uses a deterministic **"Doomsday Dataset"** to guarantee a perfect narrative flow during critical demos, ensuring the right help reaches the right place at the right time.
-
-### 🔍 "Glass Box" AI
-Unlike "Black Box" systems, Aegis is built on transparency. We explicitly visualize the AI's internal **Reasoning Trace** and **Thought Signature** to prove the validity of every decision made by the autonomous agents.
-
----
-
-## 🏗️ Hierarchical Multi-Agent Architecture
-
-Aegis uses a **Hierarchical Orchestration Pattern** to manage complex disaster scenarios.
-
-| Agent | Role | Model | Capabilities |
-| :--- | :--- | :--- | :--- |
-| **The Coordinator** | The Traffic Cop | `gemini-3-flash` | Routes raw multimodal inputs (Text, Audio, Video) to specialists. |
-| **The Triage Agent** | The Specialist | `gemini-3-pro` | Analyzes distress calls for medical/safety urgency with deep reasoning. |
-| **The Surveillance Agent** | The Eye | `gemini-3-pro` | Analyzes drone footage for structural damage using frame sampling. |
-| **The Logistics Agent** | The Hands | `gemini-3-pro` | Routes assets (Boats, Helis) based on priority and simulated road closures. |
-| **The Reporter Agent** | The Chronicler | `gemini-3-flash` | Generates official mission reports and geographic impact summaries. |
-
----
-
-## 🛠️ Tech Stack
-
-*   **Framework:** Next.js 16 (App Router)
-*   **Language:** JavaScript / TypeScript
-*   **AI Engine:** Google Gemini (3 Pro & Flash) via `google-genai`
-*   **Styling:** Tailwind CSS + Shadcn/UI (**Theme:** AI Centric Agentic Tactical Dark Mode)
-*   **Maps:** React-Leaflet
-*   **State Management:** Zustand (Simulation Clock & Agent State)
-*   **Video Processing:** ffmpeg-static (for drone footage analysis)
-
----
-
-## 📂 Project Structure
-
-```bash
-/src
-  /agents         # Autonomous Agent logic (Triage, Logistics, etc.)
-  /components     # UI Components (Tactical Map, ReasoningLog, SignalFeed)
-  /hooks          # useDisasterSimulation (Core simulation engine)
-  /lib            # Gemini Client & Thinking Configuration
-  /simulation     # simulation_data.json (The "Doomsday" Script)
-```
-
----
-
-## 🚦 Getting Started
-
-### 1. Prerequisites
-- Node.js 18+
-- A Google Gemini API Key
-
-### 2. Installation
-```bash
-# Clone the repository
-git clone https://github.com/iamdanishm/aegis.git
-
-# Install dependencies
-npm install
-```
-
-### 3. Environment Setup
-Create a `.env.local` file in the root:
-```env
-NEXT_PUBLIC_GEMINI_API_KEY=your_api_key_here
-```
-
-### 4. Run the Simulation
-```bash
+```powershell
+git clone https://github.com/muaazx/guardian-one.git
+cd guardian-one
+Copy-Item .env.example .env.local
+npm ci
 npm run dev
 ```
-Open [http://localhost:3000](http://localhost:3000) to enter the Aegis Command Center.
 
----
+Open http://localhost:3000. Choose **Initialize** to play the seeded exercise. The final incident prompts a Protocol Zero decision. Choose **Generate Mission Report** after the exercise, then use the report's PDF export. **Reset Demo** clears the shared simulation.
 
-## 🛡️ Development Constraints
+### Configure the demo
 
-1.  **Deterministic Simulation:** All distress signals come from `simulation_data.json`.
-2.  **Visible Reasoning:** Every AI decision must type out its internal thought process via `<ReasoningLog />`.
-3.  **Audit Trail:** Every agent generates a `thought_signature` for "Chain of Custody" proof.
-4.  **Mobile First:** Tactical views optimized for field responders and command officers alike.
+| Environment variable | Value |
+| --- | --- |
+| `GEMINI_API_KEY` | Server-only Gemini API key from Google AI Studio. Search Grounding requires an eligible billed project. |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Browser key restricted to the Maps JavaScript API and the demo origins. |
+| `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` | JavaScript map ID from Google Cloud. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Demo project URL. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key for reads and Realtime. |
+| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for writes and reset. |
 
----
+Apply [the MVP migration](supabase/migrations/001_mvp_init.sql) and then [the Gemini logging migration](supabase/migrations/002_gemini_model_logs.sql) before running the shared demo. Use a dedicated demo database and synthetic data. The UI and shared write/reset endpoints are open to visitors. Run the exercise from one command dashboard and use the responder view on other devices.
 
-**Built for the Gemini Hackathon 2025** 🚁🔥🌊
+The app can run in local browser mode when the public Supabase settings are unset. Without a Gemini key it uses manual triage and an offline report for the seeded exercise. The tactical map displays a setup message until both Maps values are set.
+
+## AI and map setup
+
+`gemini-3.5-flash-lite` leads coordinator routing and `gemini-4-hydrogen` leads specialist work. The shared client falls back across stable Flash and Flash-Lite models under quota or service pressure, and records the model that answered. Triage, surveillance, and logistics try Google Search Grounding. If grounding is unavailable, the incident stays unverified and keeps its life-safety priority.
+
+The map uses the Maps JavaScript API and coordinates from the exercise or Gemini. The responder opens directions or a pin in Google Maps. The command dashboard retains the browser's hold-to-talk voice control.
+
+## Render
+
+Create a Blueprint from the repository using [render.yaml](render.yaml). Enter the six values at setup, including the browser settings required during build. The free Node Web Service builds with `npm ci --include=dev && npm run build`, starts with `npm start`, and serves `GET /api/health`. Add the assigned Render hostname to the Maps browser key's referrers.

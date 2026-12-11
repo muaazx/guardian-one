@@ -271,6 +271,7 @@ export function CommanderControls({ incidentContext, className }: { incidentCont
             const payloadIncident: any = {
                 ...baseIncident,
                 id: targetId,
+                storage_id: useSimulationStore.getState().incidents.find(incident => incident.id === targetId)?.storage_id,
                 type: "COMMAND",
                 raw_input: finalRawInput, // This goes to AI for processing
                 command_intent: textInput,
