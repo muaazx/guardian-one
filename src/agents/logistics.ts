@@ -1,7 +1,8 @@
 import "server-only";
 
-import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
+import { generateGemini, GeminiExhaustedError, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
+import { fallbackAssessment } from "@/lib/incident-fallback";
 
 
 import { extractAndParseJSON } from "@/lib/gemini-utils";
@@ -157,12 +158,15 @@ export async function manageLogistics(incident: Incident, onThought?: (thought: 
             priority: verification === "HISTORICAL" ? "LOW" : incident.priority ?? result.priority,
         };
 
-    } catch {
+    } catch (error) {
         options?.signal?.throwIfAborted();
         return {
+            ...(error instanceof GeminiExhaustedError ? fallbackAssessment(incident, error.codes) : {}),
             verification_status: "UNVERIFIED",
             assigned_assets: approvedAsset ? [approvedAsset] : incident.assigned_assets,
-            reasoning_trace: approvedAsset ? "Operator-approved team assigned. Check routing details manually." : "Gemini logistics unavailable. Assignment requires manual review."
+            reasoning_trace: error instanceof GeminiExhaustedError
+                ? `Logistics fallback (${error.codes.join(", ")}). ${approvedAsset ? "Operator-approved team assigned." : "Review routing manually."}`
+                : approvedAsset ? "Operator-approved team assigned. Check routing details manually." : "Gemini logistics unavailable. Assignment requires manual review.",
         };
     }
 }

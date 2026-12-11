@@ -17,6 +17,8 @@ export interface Incident {
     category?: string;
     reasoning_trace?: string;
     model_id?: string;
+    analysis_mode?: "GEMINI" | "RATE_LIMITED_FALLBACK" | "MANUAL_REVIEW";
+    analysis_error_codes?: string[];
     display_reasoning?: string[]; // 3 concise HUD-ready bullet points
     coordinator_trace?: string; // Routing decisions
     structural_damage?: string; // Surveillance

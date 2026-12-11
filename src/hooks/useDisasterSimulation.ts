@@ -2,9 +2,12 @@ import { useEffect, useRef, useCallback } from "react";
 import { useSimulationStore } from "@/lib/store";
 import simulationData from "@/seed/seed_data.json";
 import { type Incident } from "@/lib/types";
+import { fallbackAssessment } from "@/lib/incident-fallback";
+import { settleDemoWrites } from "@/lib/demo-sync";
 
 // Worker Pool Configuration
 const MAX_CONCURRENT_WORKERS = 1;
+const incidentPacingMs = 1500;
 function rememberGroundingQuota(event: { type?: string; status?: number; grounding?: boolean }) {
     if (event.type === "model_attempt" && event.status === 429 && event.grounding) {
         useSimulationStore.getState().disableSearchGrounding();
@@ -71,6 +74,7 @@ export function useDisasterSimulation() {
 
     // Worker Pool State - tracks how many workers are currently active
     const activeWorkerCountRef = useRef(0);
+    const pacingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     // Track which incident IDs are currently being processed to avoid duplicates
     const processingIdsRef = useRef<Set<string>>(new Set());
 
@@ -80,6 +84,12 @@ export function useDisasterSimulation() {
     // Master AbortController for all background fetches - allows stopping ALL processing at once
     const masterAbortControllerRef = useRef<AbortController | null>(null);
 
+    useEffect(() => () => {
+        masterAbortControllerRef.current?.abort();
+        if (pacingTimer.current !== null) clearTimeout(pacingTimer.current);
+        if (streamFlushTimeoutRef.current !== null) clearTimeout(streamFlushTimeoutRef.current);
+    }, []);
+
     // Cleanup effect: When simulation STOPS, abort all ongoing work and reset refs
     useEffect(() => {
         if (!isPlaying) {
@@ -88,6 +98,8 @@ export function useDisasterSimulation() {
                 masterAbortControllerRef.current.abort();
                 masterAbortControllerRef.current = null;
             }
+            if (pacingTimer.current !== null) clearTimeout(pacingTimer.current);
+            pacingTimer.current = null;
             // Reset worker tracking refs
             activeWorkerCountRef.current = 0;
             processingIdsRef.current.clear();
@@ -168,8 +180,8 @@ export function useDisasterSimulation() {
         const processQueue = async () => {
             // Check if we should process: must be playing, not at max capacity
             // CRITICAL: Block standard queue if Voice Command is running high-priority work
-            const isVoiceProcessing = useSimulationStore.getState().isVoiceProcessing;
-            if (!isPlaying || isVoiceProcessing) return;
+            const { time, isPlaying, isVoiceProcessing } = useSimulationStore.getState();
+            if (!isPlaying || isVoiceProcessing || pacingTimer.current !== null) return;
 
             // Check if we have available worker slots
             const availableSlots = MAX_CONCURRENT_WORKERS - activeWorkerCountRef.current;
@@ -215,14 +227,27 @@ export function useDisasterSimulation() {
             masterAbortControllerRef.current ??= new AbortController();
             const masterSignal = masterAbortControllerRef.current.signal;
 
+            function finishIncident(incident: Incident, assessment: Partial<Incident>) {
+                const current = useSimulationStore.getState().incidents.find(item => item.id === incident.id);
+                if (!current || current.storage_id !== incident.storage_id || current.timestamp !== incident.timestamp) return;
+                const needsApproval = (assessment.requires_human_auth ?? incident.requires_human_auth)
+                    && current.auth_status !== "APPROVED" && current.auth_status !== "DENIED";
+                const auth = needsApproval ? {
+                    auth_status: "PENDING" as const,
+                    auth_timeout_at: current.auth_timeout_at ?? useSimulationStore.getState().time + 30,
+                } : {};
+                updateIncident(incident.id, { ...assessment, ...auth, status: assessment.status ?? "TRIAGED" });
+            }
+
             try {
                 // Mark ALL batch incidents as ANALYZING immediately
                 for (const incident of batch) {
                     updateIncident(incident.id, { status: "ANALYZING" });
                 }
 
-                // Give the UI a tiny bit of time to reflect the ANALYZING state before heavy AI work
-                await new Promise(resolve => setTimeout(resolve, 200));
+                // Persist incident IDs before Gemini writes its corresponding audit rows.
+                await settleDemoWrites();
+                if (masterSignal.aborted) return;
 
                 // ============================================================
                 // REAL-TIME STREAMING AI: Parallel processing with Hero focus
@@ -244,7 +269,7 @@ export function useDisasterSimulation() {
                         const reader = response.body.getReader();
                         const decoder = new TextDecoder();
                         let buffer = "";
-                        let result: any = { ...incident };
+                        let result: Partial<Incident> | undefined;
 
                         while (true) {
                             const { done, value } = await reader.read();
@@ -258,6 +283,7 @@ export function useDisasterSimulation() {
                                 if (!line.trim()) continue;
                                 try {
                                     const event = JSON.parse(line);
+                                    if (abortSignal.aborted) return;
                                     rememberGroundingQuota(event);
                                     if (event.type === "result") {
                                         result = { ...result, ...event.data };
@@ -269,18 +295,7 @@ export function useDisasterSimulation() {
                         }
 
                         if (abortSignal.aborted) return;
-                        // PROTOCOL ZERO CHECK (Background)
-                        let authUpdates = {};
-                        if (incident.requires_human_auth) {
-                            const currentTime = useSimulationStore.getState().time;
-                            authUpdates = {
-                                auth_status: "PENDING",
-                                auth_timeout_at: currentTime + 30
-                            };
-                            addLog(`[${currentTime}s] [PROTOCOL ZERO] 🛑 PAUSED ${incident.id} for Authorization.`);
-                        }
-
-                        updateIncident(incident.id, { ...result, ...authUpdates, status: "TRIAGED" });
+                        finishIncident(incident, result ?? fallbackAssessment(incident));
                         addLog(`[${time}s] [COORDINATOR] 📋 Background complete: ${incident.id}`);
                     } catch (error: any) {
                         // Silently ignore abort errors - they're expected when stopping
@@ -288,12 +303,7 @@ export function useDisasterSimulation() {
                             console.log(`[QUEUE] Background incident ${incident.id} aborted`);
                             return;
                         }
-                        console.error(`Background incident ${incident.id} error:`, error);
-                        updateIncident(incident.id, {
-                            status: "TRIAGED",
-                            priority: "MEDIUM",
-                            reasoning_trace: `Background processing error: ${error.message}`
-                        });
+                        if (!abortSignal.aborted) finishIncident(incident, fallbackAssessment(incident));
                     }
                 };
 
@@ -318,7 +328,7 @@ export function useDisasterSimulation() {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ ...heroIncident, status: "ANALYZING", skip_search_grounding: useSimulationStore.getState().skipSearchGrounding }),
-                            signal: controller.signal // <--- Bind Signal
+                            signal: AbortSignal.any([controller.signal, masterSignal])
                         });
 
                         if (!response.ok || !response.body) throw new Error("Analysis response unavailable.");
@@ -341,6 +351,7 @@ export function useDisasterSimulation() {
                                 if (!line.trim()) continue;
                                 try {
                                     const event = JSON.parse(line);
+                                    if (masterSignal.aborted) return;
                                     rememberGroundingQuota(event);
                                     switch (event.type) {
                                         case "thought":
@@ -372,26 +383,11 @@ export function useDisasterSimulation() {
                         }
 
                         if (masterSignal.aborted) return;
-                        // Normal Completion
+                        if (!latestResult.status) latestResult = { ...fallbackAssessment(heroIncident), ...latestResult };
                         // Preserve result for potential override merge
                         partialResultRef.current = latestResult;
 
-                        // PROTOCOL ZERO CHECK (Hero)
-                        let authUpdates = {};
-                        if (heroIncident.requires_human_auth) {
-                            const currentTime = useSimulationStore.getState().time;
-                            authUpdates = {
-                                auth_status: "PENDING",
-                                auth_timeout_at: currentTime + 30
-                            };
-                            addLog(`[${currentTime}s] [PROTOCOL ZERO] 🛑 PAUSED ${heroIncident.id} for Authorization.`);
-                        }
-
-                        updateIncident(heroIncident.id, {
-                            ...latestResult,
-                            ...authUpdates,
-                            status: "TRIAGED"
-                        });
+                        finishIncident(heroIncident, latestResult);
                         addLog(`[${time}s] [COORDINATOR] 🎯 Hero finalized: ${heroIncident.id}`);
 
                     } catch (error: any) {
@@ -423,7 +419,8 @@ export function useDisasterSimulation() {
                             throw error; // Re-throw real errors to be caught by outer catch
                         }
                     } finally {
-                        useSimulationStore.getState().setActiveAbortController(null);
+                        const store = useSimulationStore.getState();
+                        if (store.activeAbortController === controller) store.setActiveAbortController(null);
                     }
 
                     // ============================================================
@@ -470,6 +467,7 @@ export function useDisasterSimulation() {
                                         if (!line.trim()) continue;
                                         try {
                                             const event = JSON.parse(line);
+                                            if (masterSignal.aborted) return;
                                             rememberGroundingQuota(event);
                                             switch (event.type) {
                                                 case "thought":
@@ -541,20 +539,23 @@ export function useDisasterSimulation() {
 
                 // Wait for all background incidents to complete
                 await Promise.all(backgroundPromises);
-            } catch (error) {
+            } catch {
                 if (!masterSignal.aborted) {
-                    console.error("[QUEUE] Analysis failed:", error);
-                    for (const incident of batch) {
-                        updateIncident(incident.id, {
-                            status: "TRIAGED",
-                            priority: incident.priority ?? "HIGH",
-                            verification_status: "UNVERIFIED",
-                            reasoning_trace: "Analysis unavailable. Signal flagged for manual review.",
-                        });
-                    }
+                    for (const incident of batch) finishIncident(incident, fallbackAssessment(incident));
                 }
             } finally {
                 if (!masterSignal.aborted) {
+                    const store = useSimulationStore.getState();
+                    if (heroId && store.spotlightId === heroId) {
+                        throttledSetRawThinkingProcess(null);
+                        store.setSpotlightId(null);
+                        store.setActiveAgent(null);
+                        store.setActiveModel(null);
+                    }
+                    pacingTimer.current = setTimeout(() => {
+                        pacingTimer.current = null;
+                        void processQueue();
+                    }, incidentPacingMs);
                     activeWorkerCountRef.current -= batch.length;
                     for (const incident of batch) {
                         processingIdsRef.current.delete(incident.id);

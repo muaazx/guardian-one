@@ -1,7 +1,7 @@
 import type { AgentAuditLog, Incident } from "./types";
 
 const detailKeys = [
-    "raw_input", "reasoning_trace", "model_id", "display_reasoning", "coordinator_trace", "structural_damage",
+    "raw_input", "reasoning_trace", "model_id", "analysis_mode", "analysis_error_codes", "display_reasoning", "coordinator_trace", "structural_damage",
     "flood_level", "assigned_assets", "mission_context", "people_safety", "extracted_address",
     "extracted_lat", "extracted_lng", "is_override", "command_intent", "auth_status", "auth_timeout_at",
     "grounding_queries", "detected_language", "requires_logistics", "suggested_asset_type",

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
+import { generateGemini, GeminiExhaustedError, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
 import { triageIncident } from "./triage";
 import { analyzeSurveillance } from "./surveillance";
@@ -9,6 +9,7 @@ import { extractAndParseJSON } from "@/lib/gemini-utils";
 
 interface RoutingDecision {
     model_id?: string;
+    availabilityFailure?: GeminiExhaustedError;
     target_agent: "TRIAGE" | "SURVEILLANCE" | "LOGISTICS";
     confidence: number;
     reasoning: string;
@@ -88,8 +89,11 @@ Determine the target agent for this incident.`;
             confidence: result.confidence,
             reasoning: result.reasoning,
         };
-    } catch (error: any) {
+    } catch (error) {
         options?.signal?.throwIfAborted();
+        if (error instanceof GeminiExhaustedError && error.completedChain) {
+            return { ...getFallbackRouting(incident), availabilityFailure: error };
+        }
         console.warn("[COORDINATOR] AI routing unavailable");
         return null; // Signal to use fallback
     }

@@ -53,6 +53,7 @@ export function SignalFeed() {
                         incident.status === "ANALYZING" ? <span className="pill bg-blue-50 text-blue-800">AI reviewing</span> :
                         incident.status === "PENDING" ? <span className="pill bg-slate-100 text-slate-700">In queue</span> :
                         <span className={cn("pill", verification.tone)}>{verification.label}</span>}
+                    {incident.analysis_mode === "RATE_LIMITED_FALLBACK" && <span className="pill bg-amber-50 text-amber-900">Rate-limited fallback</span>}
                     <time dateTime={incident.timestamp} className="ml-auto text-xs text-slate-500 tabular-nums">{timeLabel(incident.timestamp)}</time>
                 </div>
                 <h3 className="text-sm leading-snug font-extrabold text-slate-900">{title}</h3>

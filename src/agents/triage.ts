@@ -1,7 +1,8 @@
 import "server-only";
 
-import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
+import { generateGemini, GeminiExhaustedError, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
+import { fallbackAssessment } from "@/lib/incident-fallback";
 import { Type } from "@google/genai";
 import fs from "fs";
 import path from "path";
@@ -29,7 +30,6 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
         incident.raw_input.match(/\.(mp4|webm|mov|avi)$/i) ? 'VIDEO (inferred)' :
             incident.raw_input.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? 'IMAGE (inferred)' : 'TEXT');
     console.log(`[TRIAGE] Input type: ${inferredType}`);
-    console.log(`[TRIAGE] Raw input: ${incident.raw_input.substring(0, 100)}...`);
 
     const systemInstruction = `
     You are an AI Triage Officer for GUARDIAN ONE.
@@ -312,14 +312,8 @@ export async function triageIncident(incident: Incident, onThought?: (thought: s
 
         return responseObj;
 
-    } catch {
+    } catch (error) {
         options?.signal?.throwIfAborted();
-        console.warn("[TRIAGE] Gemini analysis unavailable");
-        return {
-            priority: incident.priority || "HIGH",
-            verification_status: "UNVERIFIED",
-            reasoning_trace: "Gemini triage unavailable. Signal flagged for manual review.",
-            status: "TRIAGED"
-        };
+        return fallbackAssessment(incident, error instanceof GeminiExhaustedError ? error.codes : undefined);
     }
 }

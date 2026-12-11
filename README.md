@@ -39,6 +39,8 @@ Without a Gemini key the app uses manual triage and an offline report for the se
 
 `gemini-3.5-flash-lite` leads all roles, followed by `gemini-3.1-flash-lite`, `gemini-3.8-flash`, and `gemini-4-hydrogen`. The client records the model that answered. Triage, surveillance, and logistics try Google Search Grounding until a grounded request hits a quota error for that run. Unverified reports keep their life-safety priority.
 
+A model that returns HTTP 429 is skipped for 25 seconds. HTTP 503 gets one short retry with jitter. Individual attempts allow up to 9 seconds for text and 22 seconds for audio or video, within an overall incident budget. The simulation waits 1.5 seconds between incidents. If the model chain is unavailable, the feed shows a rate-limited fallback with the reported location, an unverified status, and any required Protocol Zero approval. Supabase agent logs retain the provider error codes.
+
 The map uses the Maps JavaScript API and coordinates from the exercise or Gemini. The responder opens directions or a pin in Google Maps. The command dashboard retains the browser's hold-to-talk voice control.
 
 ## Render

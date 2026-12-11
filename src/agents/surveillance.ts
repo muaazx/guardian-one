@@ -1,7 +1,8 @@
 import "server-only";
 
-import { generateGemini, type GeminiRunOptions } from "@/lib/gemini-client";
+import { generateGemini, GeminiExhaustedError, type GeminiRunOptions } from "@/lib/gemini-client";
 import { type Incident } from "@/lib/types";
+import { fallbackAssessment } from "@/lib/incident-fallback";
 import { Type } from "@google/genai";
 import fs from "fs";
 import path from "path";
@@ -41,7 +42,7 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
 
             // Map extensions to MIME types
             if (fileExtension === ".mov") {
-                mimeType = "video/quicktime";
+                mimeType = "video/mov";
             } else if (fileExtension === ".mp4") {
                 mimeType = "video/mp4";
             } else if (fileExtension === ".jpg" || fileExtension === ".jpeg") {
@@ -62,6 +63,7 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
                 reasoning_trace: "Video or image evidence unavailable. Manual review required." };
         }
         [, mimeType, mediaData] = media;
+        if (mimeType === "video/quicktime") mimeType = "video/mov";
     }
 
     const systemInstruction = `
@@ -222,13 +224,8 @@ export async function analyzeSurveillance(incident: Incident, onThought?: (thoug
 
         return responseObj;
 
-    } catch {
+    } catch (error) {
         options?.signal?.throwIfAborted();
-        return {
-            status: "TRIAGED",
-            priority: incident.priority ?? "MEDIUM",
-            verification_status: "UNVERIFIED",
-            reasoning_trace: "Gemini surveillance unavailable. Incident flagged for manual review.",
-        };
+        return fallbackAssessment(incident, error instanceof GeminiExhaustedError ? error.codes : undefined);
     }
 }

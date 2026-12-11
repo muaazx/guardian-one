@@ -3,19 +3,12 @@ import { manageLogistics } from "@/agents/logistics";
 import { analyzeSurveillance } from "@/agents/surveillance";
 import { triageIncident } from "@/agents/triage";
 import { saveStreamAssessment } from "@/lib/demo-database";
-import type { GeminiAttempt } from "@/lib/gemini-client";
+import { GeminiExhaustedError, type GeminiAttempt } from "@/lib/gemini-client";
+import { fallbackAssessment } from "@/lib/incident-fallback";
 import type { Incident } from "@/lib/types";
 import { authorizeOperation } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
-
-function manualTriage(incident: Incident): Partial<Incident> {
-    return {
-        priority: incident.priority ?? "MEDIUM",
-        verification_status: "UNVERIFIED",
-        reasoning_trace: "Gemini analysis unavailable. Signal queued for manual review.",
-    };
-}
 
 export async function GET(request: Request) {
     const denied = await authorizeOperation(request);
@@ -32,15 +25,22 @@ export async function POST(request: Request) {
     }
 
     const encoder = new TextEncoder();
+    const cancelled = new AbortController();
+    const signal = AbortSignal.any([request.signal, cancelled.signal]);
     const groundingPolicy = { disabled: incident.skip_search_grounding === true };
+    const startedAt = performance.now();
+    const media = incident.type === "AUDIO" || incident.type === "VIDEO" ||
+        /^(?:data:(?:audio|video)\/)|\.(?:mp3|wav|m4a|ogg|flac|mov|mp4|webm|avi)$/i.test(incident.raw_input);
+    const incidentDeadline = startedAt + (media ? 44_000 : 26_000);
     const stream = new ReadableStream({
         async start(controller) {
             const emit = (event: object) => {
-                if (!request.signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+                if (!signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
             };
-            const thought = (content: string) => emit({ type: "thought", content });
-            const observe = (agent: string) => ({
-                signal: request.signal,
+            const thought = (content: string) => emit({ type: "thought", content: content + "\n" });
+            const observe = (agent: string, deadlineAt = incidentDeadline) => ({
+                signal,
+                deadlineAt,
                 groundingPolicy,
                 onAttempt: (attempt: GeminiAttempt) => {
                     emit({ type: "model_attempt", agent, ...attempt });
@@ -50,13 +50,30 @@ export async function POST(request: Request) {
                 },
             });
 
+            async function finish(result: Partial<Incident>) {
+                signal.throwIfAborted();
+                // Send the usable result even if the durable write is slow. The client also syncs its state.
+                emit({ type: "result", data: result, model_id: result.model_id, analysis_mode: result.analysis_mode });
+                try {
+                    await saveStreamAssessment(incident!, result, signal);
+                } catch {
+                    if (!signal.aborted) console.warn("[DEMO] Streamed assessment could not be saved");
+                }
+            }
+
             try {
                 if (!process.env.GEMINI_API_KEY) {
-                    emit({ type: "result", data: manualTriage(incident) });
+                    await finish(fallbackAssessment(incident));
                     return;
                 }
                 thought("Coordinator: Routing the incident.");
-                const routing = await routeSignal(incident, observe("Coordinator"));
+                const routing = await routeSignal(incident, observe("Coordinator", startedAt + 9_500));
+                if (routing.availabilityFailure) {
+                    thought("Gemini capacity exhausted. Preparing a structured review from the original report.");
+                    await finish({ ...fallbackAssessment(incident, routing.availabilityFailure.codes), coordinator_trace: routing.reasoning });
+                    return;
+                }
+
                 const agent = routing.target_agent;
                 thought(agent + ": Analyzing the incident.");
                 let assessment = agent === "SURVEILLANCE"
@@ -65,11 +82,11 @@ export async function POST(request: Request) {
                         ? await manageLogistics(incident, thought, observe("Logistics"))
                         : await triageIncident(incident, thought, observe("Triage"));
 
-                if (agent !== "LOGISTICS" && assessment.requires_logistics) {
+                if (agent !== "LOGISTICS" && !assessment.analysis_mode && assessment.requires_logistics) {
                     thought("Coordinator: Requesting logistics support.");
                     const logistics = await manageLogistics({ ...incident, ...assessment }, thought, observe("Logistics"));
-                    const verification = assessment.verification_status === "UNVERIFIED"
-                        ? "UNVERIFIED" : logistics.verification_status ?? assessment.verification_status;
+                    const verification = logistics.analysis_mode || assessment.verification_status === "UNVERIFIED"
+                        ? assessment.verification_status : logistics.verification_status ?? assessment.verification_status;
                     assessment = {
                         ...assessment,
                         ...logistics,
@@ -78,23 +95,24 @@ export async function POST(request: Request) {
                     };
                 }
 
-                const result: Partial<Incident> = {
+                await finish({
+                    analysis_mode: "GEMINI",
+                    analysis_error_codes: [],
                     ...assessment,
                     status: assessment.status ?? "TRIAGED",
-                    model_id: assessment.model_id ?? routing.model_id,
+                    model_id: assessment.model_id ?? (assessment.analysis_mode ? undefined : routing.model_id),
                     coordinator_trace: routing.reasoning,
-                };
-                request.signal.throwIfAborted();
-                await saveStreamAssessment(incident, result);
-                emit({ type: "result", data: result, model_id: result.model_id });
-            } catch {
-                if (!request.signal.aborted) {
-                    console.warn("[COORDINATOR] Stream could not finish analysis");
-                    emit({ type: "result", data: manualTriage(incident) });
+                });
+            } catch (error) {
+                if (!signal.aborted) {
+                    await finish(fallbackAssessment(incident, error instanceof GeminiExhaustedError ? error.codes : undefined));
                 }
             } finally {
-                try { controller.close(); } catch { /* Client disconnected. */ }
+                if (!cancelled.signal.aborted) controller.close();
             }
+        },
+        cancel() {
+            cancelled.abort();
         },
     });
 

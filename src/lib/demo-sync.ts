@@ -17,6 +17,7 @@ export function writeDemo(change: DemoWrite, onError: () => void) {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(change),
+            signal: AbortSignal.timeout(5500),
         });
         if (!response.ok) throw new Error("Demo write failed");
     }).catch(onError).finally(() => {
