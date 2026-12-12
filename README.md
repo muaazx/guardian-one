@@ -1,57 +1,59 @@
 # GUARDIAN ONE
 
-Autonomous Multi-Agent Crisis Command. Built for the Golden Hour.
+**Autonomous Multi-Agent Crisis Command. Built for the Golden Hour.**
 
-GUARDIAN ONE is a hackathon simulation for triaging distress signals and coordinating civilian response. The command dashboard shows the incoming queue, map, agent activity, Protocol Zero approvals, and a printable mission report. Open `/responder` on a second device to follow Air, Marine, or Ground assignments and acknowledge or request backup.
+[![Open Command Center](https://img.shields.io/badge/Open-Command_Center-10B981?style=for-the-badge&logo=render&logoColor=white)](https://guardian-one.onrender.com)
+[![Try Public SOS](https://img.shields.io/badge/Try-Public_SOS-DC2626?style=for-the-badge)](https://guardian-one.onrender.com/sos)
+[![Gemini API](https://img.shields.io/badge/Gemini_API-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/gemini-api)
+[![Google Maps Platform](https://img.shields.io/badge/Google_Maps_Platform-34A853?style=for-the-badge&logo=googlemaps&logoColor=white)](https://mapsplatform.google.com/)
+[![Google Stitch](https://img.shields.io/badge/Designed_with-Google_Stitch-8E5CFF?style=for-the-badge&logo=google&logoColor=white)](https://stitch.google.com/projects/7772660118243616914)
 
-## Run locally
+**What happens between someone asking for help and a responder getting the right assignment?**
 
-Use Node.js 24.
+GUARDIAN ONE is a hackathon prototype that connects a citizen’s SOS, an operator’s dispatch decision, and a field team’s response in one workflow. Gemini turns text, voice, photos, and video into a brief. Google Maps and field conditions add local context. A human operator makes the call on high-risk dispatches, and the citizen can follow their own report from their phone.
 
-```powershell
-git clone https://github.com/muaazx/guardian-one.git
-cd guardian-one
-Copy-Item .env.example .env.local
-npm ci
-npm run dev
-```
+![Google Stitch design concepts for Guardian One, including the orbital launch, tactical Command Center, SOS QR, voice commands, and dispatch approval](docs/images/stitch-screen-detail.png)
 
-Open http://localhost:3000 and sign in with an operator account. Choose **Start Simulation** to play the seeded exercise. The final incident prompts a Protocol Zero decision. When the countdown expires, dispatch stays on hold until an operator decides. Choose **View Report** after the exercise, then use the report's PDF export. **Reset Demo** clears the shared simulation.
+*Google Stitch design prototypes for the orbital launch, Command Center, Live SOS QR, and Protocol Zero approval.*
 
-### Configure the demo
+## 🎮 What to watch in the demo
 
-| Environment variable | Value |
+1. **Launch from orbit.** Sign in to Command Center and choose **Launch Live Simulation**. The map flies to the first located report while the mission strip shows what is happening, from incoming signal through audio or video review, the **15-Min Outlook**, and the response decision. Hide the controls with **Cinema Mode** to explore the map.
+2. **Send an SOS from a phone.** Open **Live SOS QR** or visit [`/sos`](https://guardian-one.onrender.com/sos). Try a fictional report in Spanish or Urdu with a demo location. The phone can send text, a recording, a photo, or a short video. Command receives the report, and the citizen sees their own **Live Rescue Tracker**, with safety guidance and a shelter or hospital search link.
+3. **Make the dispatch decision.** **Protocol Zero** holds a high-risk dispatch until an operator approves or declines it. The clock can run out while the decision stays on hold. Try **Status summary** or **Focus top urgent alert** using the voice or typed command controls.
+4. **Close the loop.** Open **Field Responders** on a second signed-in device. Choose Air Rescue, Water Rescue, or Ground Team. The assigned team can open the location in Google Maps, accept the assignment, request backup, or close an SOS assignment. The citizen can see the dispatch and **En route** updates on their tracker.
+5. **Review what happened.** Open **View Report** for the incident log, urgent alerts, dispatched teams, and recorded outlooks. The report has a print-friendly layout for saving to PDF.
+
+The SOS form is public. Command Center and Field Responders require an invited operator account. Please use fictional reports during the demo and contact local emergency services directly for real emergencies.
+
+## 🔍 Where Google powers the experience
+
+| Technology | What judges can see |
 | --- | --- |
-| `GEMINI_API_KEY` | Server-only Gemini API key from Google AI Studio. Search Grounding requires an eligible billed project. |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Browser key restricted to the Maps JavaScript API and the demo origins. |
-| `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` | JavaScript map ID from Google Cloud. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Demo project URL. |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key for sign-in, authenticated reads, and Realtime. |
-| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for writes and reset. |
+| **🎨 Google Stitch** | The design concepts behind the orbital launch, tactical HUD, mobile SOS flow, responder workspace, and human approval screen. [Open the Stitch project](https://stitch.google.com/projects/7772660118243616914) |
+| **✨ Gemini API + Google Gen AI SDK** | The Coordinator routes reports, Triage assesses urgency, Surveillance reviews visual evidence, Logistics recommends teams, and the Reporter drafts the incident summary. Gemini also transcribes and translates SOS reports and understands spoken or typed operator commands. [Gemini API](https://ai.google.dev/gemini-api) |
+| **🔎 Grounding with Google Search** | Adds public context and can help corroborate locations or incident details. Operators can see when a report still needs review, and urgent reports retain their urgency while the facts are checked. [Search grounding](https://ai.google.dev/gemini-api/docs/google-search) |
+| **📍 Grounding with Google Maps** | Finds nearby facilities such as hospitals or shelters and attaches Google Maps source links when available. The SOS tracker can also open a Maps search near the reported location. [Maps grounding](https://ai.google.dev/gemini-api/docs/generate-content/maps-grounding) |
+| **🌍 Maps JavaScript API + Photorealistic 3D Maps** | Powers the interactive Earth view, incident pins, camera fly-ins, site orbits, and the 2D map option. Responders can also open incident locations in Google Maps. [3D Maps](https://developers.google.com/maps/documentation/javascript/3d/overview) |
+| **🌦️ Google Weather API** | Shows temperature, wind, gusts, and available precipitation or visibility data in **Field Conditions**. Gemini uses the available weather context in the **15-Min Outlook**. [Weather API](https://developers.google.com/maps/documentation/weather/overview) |
+| **🌫️ Google Air Quality API** | Adds local air quality and available pollutant information to the incident brief. The **15-Min Outlook** gives operators a planning estimate based on the reported hazard and available conditions. [Air Quality API](https://developers.google.com/maps/documentation/air-quality/overview) |
+| **🔑 Google AI Studio + Google Cloud Console** | Provide Gemini API access and configuration for the Maps Platform APIs, browser key restrictions, and the 2D map ID. [Google AI Studio](https://aistudio.google.com/) · [Google Cloud Console](https://console.cloud.google.com/) |
+| **🔤 Google Fonts** | Inter and Plus Jakarta Sans give the tactical console, mobile tracker, and printable report a consistent type system. [Google Fonts](https://fonts.google.com/) |
 
-Apply [the MVP migration](supabase/migrations/001_mvp_init.sql) and then [the Gemini logging migration](supabase/migrations/002_gemini_model_logs.sql). Reapply the MVP migration on existing demo projects to restrict table reads to authenticated users.
+## 🛟 How the demo stays usable
 
-In Supabase Authentication, disable **Allow new users to sign up**. Command creates confirmed email/password operator accounts in the Supabase Users dashboard. Use a dedicated demo database and synthetic data. Drive the exercise from one command dashboard and sign in on each responder device.
+- **Map fallback.** The Command Center moves from the 3D globe to the 2D Google Map or the draggable **Tactical Sector Board** as needed. Incident selection, locations, and approval controls remain available.
+- **AI fallback.** A shared Gemini model chain handles temporary service problems. When it runs out of options, the app keeps the original report and presents a quick safety estimate for operator review.
+- **Field conditions fallback.** Google Weather and Air Quality are the first choice. Open-Meteo provides a secondary source for either feed when needed.
 
-Without a Gemini key the app uses manual triage and an offline report for the seeded exercise. The Tactical Sector Board keeps locations and approvals available if the embedded Google Map is unavailable. **Retry Embedded Map** checks the interactive map again. If Google cached an authorization failure during a live exercise, retry opens a fresh map session in a new tab.
+## 🖼️ Behind the screens
 
-## AI and map setup
+![The Guardian One Google Stitch project canvas with the orbital intro, SOS, responder, approval, and reporting concepts](docs/images/stitch-project-overview.png)
 
-`gemini-3.5-flash-lite` leads all roles, followed by `gemini-3.1-flash-lite`, `gemini-3.8-flash`, and `gemini-4-hydrogen`. The client records the model that answered. Triage, surveillance, and logistics try Google Search Grounding until a grounded request hits a quota error for that run. Unverified reports keep their life-safety priority.
+*The full Stitch project canvas, from the citizen’s first report to the operator’s printable summary.*
 
-A model that returns HTTP 429 is skipped for 25 seconds. HTTP 503 gets one short retry with jitter. Individual attempts allow up to 9 seconds for text and 22 seconds for audio or video, within an overall incident budget. The simulation waits 1.5 seconds between incidents. If the model chain is unavailable, the feed shows a rate-limited fallback with the reported location, an unverified status, and any required Protocol Zero approval. Supabase agent logs retain the provider error codes.
+[View the Google Stitch project](https://stitch.google.com/projects/7772660118243616914) · [View the Google Antigravity development workspace](Google%20Technologies%20Evidence/Antigravity-Workspace-guardian-one.jpeg)
 
-The map uses the Maps JavaScript API and coordinates from the exercise or Gemini. The responder opens directions or a pin in Google Maps. The command dashboard retains the browser's hold-to-talk voice control.
+## 🧱 Tech stack
 
-## Render
-
-Create a Blueprint from the repository using [render.yaml](render.yaml). Enter the six values at setup, including the browser settings required during build. The free Node Web Service builds with `npm ci --include=dev && npm run build`, starts with `npm start`, and serves `GET /api/health`. Add the assigned Render hostname to the Maps browser key's referrers.
-
-### Live SOS, voice commands, and field data
-
-- After submitting, the **Live Rescue Tracker** follows the report through operator review, dispatch, and responder acceptance. Tracker access stays in the submitting browser tab. The tracker lists nearby facilities from Google Maps or opens a Maps search.
-- **15-Min Cascade Forecast** is a planning estimate based on the report and current conditions. Field Conditions uses Google first and falls back to Open-Meteo for missing weather or air quality.
-- **Live SOS QR** opens the public `/sos` link. Intake accepts a message, a short voice recording, or an attachment up to 6 MB. Critical reports wait for operator approval. The page does not contact emergency services.
-- **Hold to Speak Command** records up to 15 seconds in WebM or MP4. The adjacent text button offers typing and browser speech-to-text. Try “Status brief,” “Focus Georgetown,” or “Dispatch ground to Georgetown.” An approved dispatch uses the existing Supabase dispatch flow.
-- Enable the **Weather API** and **Air Quality API** on a Google Maps Platform project to show field telemetry. Optionally set the server-only `GOOGLE_MAPS_API_KEY` with both API scopes. Otherwise the server tries the configured browser Maps key, which may be restricted from server requests. Live telemetry uses a ten-minute in-process cache.
-- Nearby facilities come from Gemini's Google Maps grounding citations and must be checked for suitability. Google account restrictions and quota can make Maps grounding or field telemetry unavailable without blocking intake or dispatch.
+**Next.js, TypeScript, and Tailwind CSS** for the web app · **Gemini and Google Maps Platform** for analysis and mapping · **Supabase** for invite-only sign-in, PostgreSQL, and live updates · **Render** for hosting.
