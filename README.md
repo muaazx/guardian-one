@@ -33,49 +33,35 @@ The SOS form is public. Command Center and Field Responders require an invited o
 
 ## 🏗️ Architecture
 
-```mermaid
-flowchart LR
-    subgraph Clients["Operator, Responder & Citizen Views"]
-        CC["Command Center (/)<br/>Orbital Intro · 3D Globe · Tactical HUD"]
-        FR["Field Responders (/responder)<br/>Air · Water · Ground"]
-        SOS["Live SOS & Tracker (/sos)<br/>Multilingual Form · Live Status"]
-    end
-
-    subgraph App["Next.js Server & Agent Pipeline"]
-        API["Route Handlers<br/>Stream · Override · Dispatch · Voice · SOS · Report"]
-        Agents["Coordinator · Triage · Surveillance · Logistics · Reporter"]
-        Env["Field Conditions + 15-Min Outlook"]
-    end
-
-    subgraph Google["Google AI & Maps Platform"]
-        Gemini["Gemini API (@google/genai)<br/>Multimodal · Search & Maps Grounding"]
-        Maps["Maps JavaScript API<br/>Photorealistic 3D + 2D Map"]
-        Weather["Google Weather &<br/>Air Quality APIs"]
-    end
-
-    subgraph Store["State, Sync & Resilience"]
-        DB["Supabase Postgres + Auth<br/>incidents · agent_logs · dispatches"]
-        RT["Supabase Realtime"]
-        Fallback["2D Map / Sector Board<br/>& Open-Meteo Fallback"]
-    end
-
-    CC --> API
-    FR --> API
-    SOS --> API
-    CC --> Maps
-    CC -. Fallback .-> Fallback
-
-    API --> Agents
-    API --> Env
-    API --> DB
-    Agents --> Gemini
-    Env --> Weather
-    Env -. Fallback .-> Fallback
-
-    DB --> RT
-    RT --> CC
-    RT --> FR
-    SOS -. Token Status .-> API
+```text
++-----------------------------------------------------------------------+
+|                     OPERATOR, RESPONDER & CITIZEN                     |
+|                                                                       |
+|  [Command Center (/)]      [Field Responders]      [Live SOS (/sos)]  |
+|   Orbital 3D Globe          Air / Water / Ground    Multilingual Form |
+|   Floating Tactical HUD     Maps & Dispatch         Live Status Tracker |
++---------+---------------------------+------------------------+--------+
+          |                           |                        |
+          v                           v                        v
++-----------------------------------------------------------------------+
+|                    NEXT.JS SERVER & AGENT PIPELINE                    |
+|                                                                       |
+|  [Route Handlers] ---> [Multi-Agent Pipeline]   [Field Conditions]    |
+|   Stream · Override     Coordinator · Triage     Google Weather & AQI |
+|   Dispatch · Voice      Surveillance · Logistics  + 15-Min Outlook    |
+|   SOS · Report          Reporter                                      |
++----+-------------------------+--------------------------+------------+
+     |                         |                          |
+     v                         v                          v
++------------------------+  +------------------------+  +---------------+
+| GOOGLE AI & MAPS       |  | PERSISTENCE & REALTIME |  | RESILIENCE    |
+|                        |  |                        |  |               |
+| Gemini API             |  | Supabase Postgres      |  | 2D Map /      |
+| (Multimodal + Grounding|  | + Auth + Realtime      |  | Sector Board  |
+|  Search & Maps)        |  |                        |  |               |
+| Maps JS API (3D + 2D)  |  |                        |  | Open-Meteo    |
+| Weather & Air Quality  |  |                        |  | Fallback      |
++------------------------+  +------------------------+  +---------------+
 ```
 
 ## 🔍 Where Google powers the experience
@@ -121,5 +107,5 @@ flowchart LR
 [![Google Air Quality API](https://img.shields.io/badge/Google_Air_Quality_API-0D9488?style=for-the-badge&logo=googlemaps&logoColor=white)](https://developers.google.com/maps/documentation/air-quality/overview)
 [![Google AI Studio](https://img.shields.io/badge/Google_AI_Studio-1A73E8?style=for-the-badge&logo=google&logoColor=white)](https://aistudio.google.com/)
 [![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)](https://console.cloud.google.com/)
-[![Google Stitch](https://img.shields.io/badge/Designed_with-Google_Stitch-8E5CFF?style=for-the-badge&logo=google&logoColor=white)](https://stitch.google.com/projects/7772660118243616914)
+[![Google Stitch](https://img.shields.io/badge/Google_Stitch-8E5CFF?style=for-the-badge&logo=google&logoColor=white)](https://stitch.google.com/projects/7772660118243616914)
 [![Google Fonts](https://img.shields.io/badge/Google_Fonts-EA4335?style=for-the-badge&logo=googlefonts&logoColor=white)](https://fonts.google.com/)
