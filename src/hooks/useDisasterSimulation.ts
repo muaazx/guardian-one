@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef } from "react";
 import { useSimulationStore } from "@/lib/store";
 import simulationData from "@/seed/seed_data.json";
 import { type Incident } from "@/lib/types";
@@ -15,63 +15,11 @@ function rememberGroundingQuota(event: { type?: string; status?: number; groundi
     }
 }
 
-// Throttle interval for streaming updates (ms) - prevents UI glitches from rapid updates
-const STREAM_UPDATE_THROTTLE_MS = 50;
-
 export function useDisasterSimulation() {
-    const {
-        time,
-        isPlaying,
-        setIsPlaying,
-        incrementTime,
-        addIncident,
-        updateIncident,
-        addLog,
-        setIsMissionComplete,
-        setRawThinkingProcess,
-        rawThinkingProcess
-    } = useSimulationStore();
-
-    // Throttled streaming buffer - holds pending content between flushes
-    const streamBufferRef = useRef<string>("");
-    const streamFlushTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const lastFlushTimeRef = useRef<number>(0);
-
-    // Throttled setter for raw thinking process - prevents UI glitches from rapid streaming
-    const throttledSetRawThinkingProcess = useCallback((content: string | null) => {
-        // If null, immediately clear (end of stream)
-        if (content === null) {
-            streamBufferRef.current = "";
-            if (streamFlushTimeoutRef.current) {
-                clearTimeout(streamFlushTimeoutRef.current);
-                streamFlushTimeoutRef.current = null;
-            }
-            setRawThinkingProcess(null);
-            return;
-        }
-
-        // Update buffer with new content
-        streamBufferRef.current = content;
-
-        const now = Date.now();
-        const timeSinceLastFlush = now - lastFlushTimeRef.current;
-
-        // If enough time has passed, flush immediately
-        if (timeSinceLastFlush >= STREAM_UPDATE_THROTTLE_MS) {
-            lastFlushTimeRef.current = now;
-            setRawThinkingProcess(streamBufferRef.current);
-            return;
-        }
-
-        // Otherwise, schedule a flush if not already scheduled
-        if (!streamFlushTimeoutRef.current) {
-            streamFlushTimeoutRef.current = setTimeout(() => {
-                lastFlushTimeRef.current = Date.now();
-                setRawThinkingProcess(streamBufferRef.current);
-                streamFlushTimeoutRef.current = null;
-            }, STREAM_UPDATE_THROTTLE_MS - timeSinceLastFlush);
-        }
-    }, [setRawThinkingProcess]);
+    const time = useSimulationStore(state => state.time);
+    const isPlaying = useSimulationStore(state => state.isPlaying);
+    const isVoiceProcessing = useSimulationStore(state => state.isVoiceProcessing);
+    const { setIsPlaying, incrementTime, addIncident, updateIncident, addLog, setIsMissionComplete } = useSimulationStore.getState();
 
     // Worker Pool State - tracks how many workers are currently active
     const activeWorkerCountRef = useRef(0);
@@ -88,7 +36,6 @@ export function useDisasterSimulation() {
     useEffect(() => () => {
         masterAbortControllerRef.current?.abort();
         if (pacingTimer.current !== null) clearTimeout(pacingTimer.current);
-        if (streamFlushTimeoutRef.current !== null) clearTimeout(streamFlushTimeoutRef.current);
     }, []);
 
     // Cleanup effect: When simulation STOPS, abort all ongoing work and reset refs
@@ -104,12 +51,6 @@ export function useDisasterSimulation() {
             // Reset worker tracking refs
             activeWorkerCountRef.current = 0;
             processingIdsRef.current.clear();
-            // Clear streaming buffer
-            streamBufferRef.current = "";
-            if (streamFlushTimeoutRef.current) {
-                clearTimeout(streamFlushTimeoutRef.current);
-                streamFlushTimeoutRef.current = null;
-            }
         }
     }, [isPlaying]);
 
@@ -238,6 +179,7 @@ export function useDisasterSimulation() {
                     auth_timeout_at: current.auth_timeout_at ?? useSimulationStore.getState().time + 30,
                 } : {};
                 updateIncident(incident.id, { ...assessment, ...auth, status: assessment.status ?? "TRIAGED" });
+                useSimulationStore.getState().advanceMission(incident.id, "response");
             }
 
             try {
@@ -313,7 +255,6 @@ export function useDisasterSimulation() {
 
                 // Process Hero with full streaming and UI updates (ONLY IF WE HAVE A HERO)
                 if (heroIncident) {
-                    throttledSetRawThinkingProcess("");
 
                     // 1. Setup AbortController for Interruption
                     const controller = new AbortController();
@@ -337,7 +278,6 @@ export function useDisasterSimulation() {
                         const reader = response.body.getReader();
                         readerRef.current = reader;
                         const decoder = new TextDecoder();
-                        let fullThinking = "";
                         let buffer = "";
 
                         while (true) {
@@ -355,9 +295,8 @@ export function useDisasterSimulation() {
                                     if (masterSignal.aborted) return;
                                     rememberGroundingQuota(event);
                                     switch (event.type) {
-                                        case "thought":
-                                            fullThinking += event.content;
-                                            throttledSetRawThinkingProcess(fullThinking);
+                                        case "progress":
+                                            if (event.phase === "review" || event.phase === "outlook") useSimulationStore.getState().advanceMission(heroIncident.id, event.phase);
                                             break;
                                         case "agent_info":
                                             useSimulationStore.getState().setActiveAgent(event.agent);
@@ -430,7 +369,6 @@ export function useDisasterSimulation() {
                     const freshIncident = useSimulationStore.getState().incidents.find(i => i.id === heroIncident.id);
                     if (freshIncident?.transcript_context) {
                         addLog(`[${time}s] [COORDINATOR] 🗣️ User context detected. Running Override Pass...`);
-                        throttledSetRawThinkingProcess(""); // Reset for new pass
 
                         try {
                             // Run a SECOND analysis pass with the user's context
@@ -454,7 +392,6 @@ export function useDisasterSimulation() {
                                 const overrideDecoder = new TextDecoder();
                                 let overrideBuffer = "";
                                 let overrideResult: any = {};
-                                let overrideThinking = "";
 
                                 while (true) {
                                     const { done, value } = await overrideReader.read();
@@ -471,9 +408,8 @@ export function useDisasterSimulation() {
                                             if (masterSignal.aborted) return;
                                             rememberGroundingQuota(event);
                                             switch (event.type) {
-                                                case "thought":
-                                                    overrideThinking += event.content;
-                                                    throttledSetRawThinkingProcess(overrideThinking);
+                                                case "progress":
+                                                    if (event.phase === "review" || event.phase === "outlook") useSimulationStore.getState().advanceMission(heroIncident.id, event.phase);
                                                     break;
                                                 case "agent_info":
                                                     useSimulationStore.getState().setActiveAgent(event.agent);
@@ -509,6 +445,7 @@ export function useDisasterSimulation() {
                                     status: overrideResult.status || "TRIAGED",
                                     transcript_context: undefined
                                 });
+                                useSimulationStore.getState().advanceMission(heroIncident.id, "response");
                                 addLog(`[${time}s] [COORDINATOR] ✓ Override merged for ${heroIncident.id}`);
                             }
                         } catch (overrideError: any) {
@@ -517,7 +454,6 @@ export function useDisasterSimulation() {
                             addLog(`[${time}s] [COORDINATOR] ⚠️ Override pass failed: ${overrideError.message}`);
                             updateIncident(heroIncident.id, { status: "TRIAGED" });
                         } finally {
-                            throttledSetRawThinkingProcess(null);
                             useSimulationStore.getState().setIsVoiceProcessing(false);
                             partialResultRef.current = null;
                         }
@@ -528,7 +464,6 @@ export function useDisasterSimulation() {
                 // HERO COMPLETE: Processing finished
                 // Spotlight release moved to finally block to ensure atomic UI updates
                 // HERO COMPLETE: Processing finished
-                throttledSetRawThinkingProcess(null);
                 useSimulationStore.getState().setActiveAgent(null);
                 useSimulationStore.getState().setActiveModel(null);
 
@@ -548,7 +483,6 @@ export function useDisasterSimulation() {
                 if (!masterSignal.aborted) {
                     const store = useSimulationStore.getState();
                     if (heroId && store.spotlightId === heroId) {
-                        throttledSetRawThinkingProcess(null);
                         store.setSpotlightId(null);
                         store.setActiveAgent(null);
                         store.setActiveModel(null);
@@ -567,7 +501,7 @@ export function useDisasterSimulation() {
         };
 
         processQueue();
-    }, [time, isPlaying, allIncidents, isMockMode, updateIncident, addLog, throttledSetRawThinkingProcess]);
+    }, [isPlaying, isVoiceProcessing, allIncidents, isMockMode, updateIncident, addLog]);
 
 
     // Auto-Stop Logic

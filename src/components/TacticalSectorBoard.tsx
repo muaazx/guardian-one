@@ -105,7 +105,7 @@ export function TacticalSectorBoard({ incidents, selected, onSelect, onRetry, lo
                     {loading ? "Connecting to Google Maps…" : "Located alerts will appear here."}
                 </p>}
             </div>
-            <details className={cn("hud-glass absolute z-20 w-max max-w-[calc(100%-2rem)] rounded-xl border",
+            <details className={cn("hud-surface absolute z-20 w-max max-w-[calc(100%-2rem)] rounded-xl border",
                 hud ? "top-[var(--hud-top)] left-1/2 -translate-x-1/2" : "top-3 right-3 sm:top-5 sm:right-5")}>
                 <summary className="flex items-center gap-2 px-3 py-2 text-xs font-bold">
                     <Crosshair className="size-4 text-brand" /><h2 id="sector-board-title">Tactical Sector Board</h2>

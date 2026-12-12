@@ -10,6 +10,7 @@ import { fallbackAssessment } from "@/lib/incident-fallback";
 import { estimateCascade } from "@/lib/cascade-risk";
 import { incidentConditions } from "@/lib/environment";
 import { coordinateCell } from "@/lib/field-data";
+import type { AnalysisPhase } from "@/lib/mission-progress";
 import type { Incident } from "@/lib/types";
 import { authorizeOperation } from "@/lib/supabase-server";
 
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
             const emit = (event: object) => {
                 if (!signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
             };
+            const progress = (phase: AnalysisPhase) => emit({ type: "progress", phase });
             const thought = (content: string) => emit({ type: "thought", content: content + "\n" });
             const observe = (agent: string, deadlineAt = incidentDeadline) => ({
                 signal,
@@ -60,6 +62,7 @@ export async function POST(request: Request) {
             });
 
             async function finish(result: Partial<Incident>) {
+                progress("outlook");
                 const complete = { ...incident!, ...result };
                 const sameLocation = coordinateCell(complete.location.lat, complete.location.lng) ===
                     coordinateCell(incident!.location.lat, incident!.location.lng);
@@ -78,6 +81,7 @@ export async function POST(request: Request) {
             }
 
             try {
+                progress("review");
                 if (!process.env.GEMINI_API_KEY) {
                     await finish(fallbackAssessment(incident));
                     return;

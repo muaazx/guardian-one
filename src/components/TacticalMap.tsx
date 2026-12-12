@@ -3,7 +3,7 @@
 import { APILoadingStatus, APIProvider, AdvancedMarker, InfoWindow, Map, useApiLoadingStatus, useMap, type MapEvent } from "@vis.gl/react-google-maps";
 import { ArrowUpRight, AudioLines, CheckCircle2, FileText, Globe2, MapPin, RotateCw, ShieldAlert, Square, Video } from "lucide-react";
 import { createPortal } from "react-dom";
-import { Component, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Component, memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { dispatchedTeams, hasMapLocation, incidentMapsUrl, incidentTitle, priorityLabels, teamLabel, verificationLabel } from "@/lib/incident-display";
 import { humanize, isActiveAlert, waitingApproval } from "@/lib/humanize";
 import { useSimulationStore } from "@/lib/store";
@@ -70,7 +70,7 @@ function ApprovalBanner({ incident }: { incident: Incident }) {
     }
 
     return (
-        <div className="panel pointer-events-auto flex flex-wrap items-center gap-2.5 border-amber-200 bg-amber-50 p-2.5" role="region" aria-label="Protocol Zero approval">
+        <div className="panel tactical-approval pointer-events-auto flex flex-wrap items-center gap-2.5 border-amber-200 bg-amber-50 p-2.5" role="region" aria-label="Protocol Zero approval">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800"><ShieldAlert className="size-5" /></span>
             <div className="min-w-[8rem] flex-1">
                 <h2 className="text-sm font-extrabold">{waitingApproval}{team ? ` · ${team}` : ""}</h2>
@@ -195,13 +195,15 @@ function retryUnloadedSdk() {
     Reflect.deleteProperty(maps, "importLibrary");
 }
 
-export function TacticalMap({ intro, hud, dock, onMapSelect }: {
+export const TacticalMap = memo(function TacticalMap({ intro, hud, dock, onMapSelect, onMapStatus }: {
     intro: boolean;
     hud: boolean;
     dock: HTMLElement | null;
     onMapSelect: () => void;
+    onMapStatus: (message: string) => void;
 }) {
-    const incidents = useSimulationStore(state => state.incidents).filter(isActiveAlert);
+    const reports = useSimulationStore(state => state.incidents);
+    const incidents = useMemo(() => reports.filter(isActiveAlert), [reports]);
     const focused = useSimulationStore(state => state.focusedIncidentId);
     const mapView = useSimulationStore(state => state.mapView);
     const showGlobal = useSimulationStore(state => state.showGlobalMap);
@@ -293,7 +295,7 @@ export function TacticalMap({ intro, hud, dock, onMapSelect }: {
         setMode(next);
     }
 
-    const located = incidents.filter(incident => hasMapLocation(incident) && !incident.manual_trace_required);
+    const located = useMemo(() => incidents.filter(incident => hasMapLocation(incident) && !incident.manual_trace_required), [incidents]);
     const selectedPin = located.find(incident => incident.id === focused);
     const target = located.find(incident => incident.id === mapView.incidentId);
     const selected = incidents.find(incident => incident.id === focused) ?? incidents.at(-1);
@@ -301,6 +303,10 @@ export function TacticalMap({ intro, hud, dock, onMapSelect }: {
     const pending = selected?.auth_status === "PENDING" ? selected : incidents.find(incident => incident.auth_status === "PENDING");
     const globeReady = phase === "ready" && mode === "3d";
     const orbitSite = selectedPin;
+
+    useEffect(() => {
+        onMapStatus(phase === "failed" ? "Sector board ready" : phase === "loading" ? "Connecting to map" : mode === "3d" ? "3D globe ready" : "2D map ready");
+    }, [mode, phase, onMapStatus]);
 
     return (
         <div ref={panel} className="absolute inset-0 isolate overflow-hidden bg-[#101e2b]">
@@ -328,12 +334,11 @@ export function TacticalMap({ intro, hud, dock, onMapSelect }: {
             {dock && createPortal(
                 <>
                     {apiKey && phase !== "failed" && (
-                        <div role="group" aria-label="Map view" className="flex items-center gap-0.5 rounded-xl border border-outline bg-white/80 p-0.5">
+                        <div role="group" aria-label="Map view" className="tactical-segment flex items-center gap-0.5 rounded-lg border p-0.5">
                             {([["3d", "3D Globe", globeUnavailable], ["2d", "2D Map", !mapId]] as const).map(([value, label, disabled]) => (
                                 <button key={value} type="button" aria-pressed={mode === value} disabled={disabled}
                                     title={disabled ? `${label} is unavailable here` : undefined} onClick={() => switchMode(value)}
-                                    className={cn("min-h-8 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50",
-                                        mode === value && "bg-teal-100 text-teal-950 hover:bg-teal-100")}>{label}</button>
+                                    className={cn("tactical-mode min-h-8 whitespace-nowrap rounded-md px-2 text-xs font-semibold disabled:opacity-50")}>{label}</button>
                             ))}
                         </div>
                     )}
@@ -360,10 +365,10 @@ export function TacticalMap({ intro, hud, dock, onMapSelect }: {
                 </div>
             )}
             {hud && !pending && globeReady && selectedPin?.priority === "CRITICAL" && (
-                <span className="pointer-events-none absolute bottom-[var(--hud-bottom)] left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-900">
+                <span className="tactical-chip pointer-events-none absolute bottom-[var(--hud-bottom)] left-1/2 z-10 -translate-x-1/2">
                     Illustrative 450 m ring
                 </span>
             )}
         </div>
     );
-}
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import { Keyboard, Mic, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { useAudioCapture } from "@/hooks/useAudioCapture";
 import { demoRefreshEvent, settleDemoWrites } from "@/lib/demo-sync";
 import { useSimulationStore } from "@/lib/store";
@@ -14,7 +14,7 @@ interface Recognition {
     start(): void;
 }
 
-export function CommanderControls() {
+export const CommanderControls = memo(function CommanderControls() {
     const { recording, start, stop } = useAudioCapture();
     const [manual, setManual] = useState(false);
     const [text, setText] = useState("");
@@ -92,7 +92,7 @@ export function CommanderControls() {
                 </button>
             </div>
             {(manual || unclear || error) && <section aria-label="Command box"
-                className="hud-glass absolute inset-x-0 bottom-full z-20 mx-auto mb-2 max-w-sm space-y-2 rounded-xl border p-3">
+                className="hud-surface absolute inset-x-0 bottom-full z-20 mx-auto mb-2 max-w-sm space-y-2 rounded-xl border p-3">
                 <div className="flex items-center justify-between gap-2">
                     <h2 className="text-xs font-bold">Send a command</h2>
                     <button type="button" className="ui-button min-h-7 px-2 py-1" aria-label="Close command box"
@@ -124,4 +124,4 @@ export function CommanderControls() {
             </section>}
         </div>
     );
-}
+});

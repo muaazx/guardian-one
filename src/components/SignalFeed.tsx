@@ -1,10 +1,11 @@
 "use client";
 
 import { Activity, CirclePlay, FileText, MapPin, PanelLeftClose, Radio, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { approximateLocation, humanize, isActiveAlert, quickEstimate, waitingApproval } from "@/lib/humanize";
 import { useSimulationStore } from "@/lib/store";
 import { dispatchedTeams, hasMapLocation, incidentTitle, priorityLabels, signalSummary, timeLabel, verificationLabel, words } from "@/lib/incident-display";
+import { responseLabel, reviewLabel } from "@/lib/mission-progress";
 import { cn } from "@/lib/utils";
 import type { Incident } from "@/lib/types";
 
@@ -21,12 +22,13 @@ function isReviewing(incident: Incident) {
     return incident.status === "ANALYZING" || incident.auth_status === "PENDING";
 }
 
-export function SignalFeed({ onCollapse }: { onCollapse: () => void }) {
+export const SignalFeed = memo(function SignalFeed({ onCollapse }: { onCollapse: () => void }) {
     const incidents = useSimulationStore(state => state.incidents).filter(isActiveAlert);
     const playing = useSimulationStore(state => state.isPlaying);
     const focus = useSimulationStore(state => state.setFocusedIncidentId);
     const focused = useSimulationStore(state => state.focusedIncidentId);
     const spotlight = useSimulationStore(state => state.spotlightId);
+    const progress = useSimulationStore(state => state.missionProgress);
     const [filter, setFilter] = useState<FeedFilter>("All");
     const [source, setSource] = useState<Incident | null>(null);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -51,14 +53,19 @@ export function SignalFeed({ onCollapse }: { onCollapse: () => void }) {
         const showOriginal = !hasMedia && !!originalReport.trim() && !/^(?:data:|\/SeedData\/)/i.test(originalReport);
         const location = humanize(incident.extracted_address || incident.location.address);
         const teams = dispatchedTeams(incident.assigned_assets);
+        const stage = incident.auth_status === "PENDING" ? "approval" : incident.status === "ANALYZING"
+            ? (progress?.id === incident.id && progress.phase === "outlook" ? "outlook" : "review") : teams.length ? "assigned"
+            : progress?.id === incident.id && progress.phase === "response" ? "ready" : "queued";
         return (
-            <article key={incident.id} className={cn("panel space-y-2 p-3", compact && "p-2.5", isReviewing(incident) && "border-blue-200", incident.id === focused && "border-brand ring-1 ring-brand")}>
+            <article key={incident.id} data-stage={stage} className={cn("panel incident-card space-y-2 p-3", compact && "p-2.5", isReviewing(incident) && "border-blue-200", incident.id === focused && "border-brand ring-1 ring-brand")}>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {priority && <span className={cn("pill", priority.tone)}>{priority.label}</span>}
                     {incident.auth_status === "PENDING" ? <span className="pill bg-amber-50 text-amber-900">{waitingApproval}</span> :
-                        incident.status === "ANALYZING" ? <span className="pill bg-blue-50 text-blue-800">AI reviewing</span> :
+                        incident.status === "ANALYZING" ? <span key={stage} className="pill brief-transition bg-blue-50 text-blue-800">{stage === "outlook" ? "Checking outlook" : reviewLabel(incident.type)}</span> :
                         incident.status === "PENDING" ? <span className="pill bg-slate-100 text-slate-700">In queue</span> :
                         <span title={verification.description} className={cn("pill", verification.tone)}>{verification.label}</span>}
+                    {stage === "ready" && <span className="pill brief-transition bg-emerald-50 text-emerald-800">Review complete</span>}
+                    {stage === "assigned" && <span className="pill brief-transition bg-emerald-50 text-emerald-800">{responseLabel(incident)}</span>}
                     {incident.analysis_mode === "RATE_LIMITED_FALLBACK" && <span className="pill bg-amber-50 text-amber-900">{quickEstimate}</span>}
                     <time dateTime={incident.timestamp} className="ml-auto text-xs text-slate-500 tabular-nums">{timeLabel(incident.timestamp)}</time>
                 </div>
@@ -151,4 +158,4 @@ export function SignalFeed({ onCollapse }: { onCollapse: () => void }) {
             </dialog>
         </>
     );
-}
+});

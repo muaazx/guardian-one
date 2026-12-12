@@ -1,7 +1,7 @@
 "use client";
 
 import { APILoadingStatus, useApiLoadingStatus } from "@vis.gl/react-google-maps";
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { memo, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { incidentTitle } from "@/lib/incident-display";
 import type { Camera3D, GlobeElement, GlobeLibrary, SteadyChangeEvent } from "@/lib/maps3d";
 import type { Incident, Priority } from "@/lib/types";
@@ -39,7 +39,12 @@ function perimeter(lat: number, lng: number) {
     });
 }
 
-function GlobePin({ scene, incident, selected, onSelect }: {
+function samePin(a?: Incident, b?: Incident) {
+    return a === b || (!!a && !!b && a.id === b.id && a.priority === b.priority && a.category === b.category &&
+        a.location.lat === b.location.lat && a.location.lng === b.location.lng);
+}
+
+const GlobePin = memo(function GlobePin({ scene, incident, selected, onSelect }: {
     scene: Scene;
     incident: Incident;
     selected: boolean;
@@ -67,9 +72,9 @@ function GlobePin({ scene, incident, selected, onSelect }: {
         };
     }, [scene, id, lat, lng, priority, selected, title, onSelect]);
     return null;
-}
+}, (a, b) => a.scene === b.scene && a.selected === b.selected && a.onSelect === b.onSelect && samePin(a.incident, b.incident));
 
-export function PhotorealisticGlobe({ controls, incidents, selected, target, view, intro, onSelect, onReady, onFailure, onOrbitChange }: {
+function Globe({ controls, incidents, selected, target, view, intro, onSelect, onReady, onFailure, onOrbitChange }: {
     controls: Ref<GlobeControls>;
     incidents: Incident[];
     selected?: Incident;
@@ -216,3 +221,10 @@ export function PhotorealisticGlobe({ controls, incidents, selected, target, vie
         </div>
     );
 }
+
+export const PhotorealisticGlobe = memo(Globe, (a, b) =>
+    a.controls === b.controls && a.intro === b.intro && a.view === b.view &&
+    a.onSelect === b.onSelect && a.onReady === b.onReady && a.onFailure === b.onFailure && a.onOrbitChange === b.onOrbitChange &&
+    samePin(a.selected, b.selected) && samePin(a.target, b.target) &&
+    a.incidents.length === b.incidents.length && a.incidents.every((incident, index) => samePin(incident, b.incidents[index]))
+);

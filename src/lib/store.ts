@@ -1,3 +1,4 @@
+import type { MissionPhase } from "./mission-progress";
 import { humanize, isCommandRecord } from "./humanize";
 import type { CommandActivity, VoiceReply } from "./voice-command";
 import { create } from "zustand";
@@ -28,8 +29,10 @@ interface SimulationState {
     setFocusedIncidentId: (id: string | null) => void;
     mapView: { incidentId: string | null };
     showGlobalMap: () => void;
-    incomingAlert: { id: string; source: "simulation" | "sos" } | null;
+    incomingAlert: { id: string; source: "simulation" | "sos"; receivedAt: number } | null;
     receiveSOS: (id: string) => void;
+    missionProgress: { id: string; phase: MissionPhase } | null;
+    advanceMission: (id: string, phase: MissionPhase) => void;
     notification: { message: string, type: "error" | "success" | "info" } | null;
     showNotification: (message: string, type?: "error" | "success" | "info") => void;
     report: MissionReport | null;
@@ -43,9 +46,6 @@ interface SimulationState {
     pendingDispatchCount: number;
     isGeneratingReport: boolean;
     setIsGeneratingReport: (isGenerating: boolean) => void;
-
-    rawThinkingProcess: string | null;
-    setRawThinkingProcess: (content: string | null) => void;
 
     activeAgent: string | null;
     setActiveAgent: (agent: string | null) => void;
@@ -90,7 +90,7 @@ const initialState = {
     isReportOpen: false,
     pendingDispatchCount: 0,
     isGeneratingReport: false,
-    rawThinkingProcess: null,
+    missionProgress: null as SimulationState["missionProgress"],
     agentAuditLogs: [] as AgentAuditLog[],
     activeAgent: null,
     activeModel: null,
@@ -124,7 +124,6 @@ export const useSimulationStore = create<SimulationState>()(
                     return {
                         isPlaying: false,
                         activeAbortController: null,
-                        rawThinkingProcess: null,
                         activeAgent: null,
                         activeModel: null,
                         spotlightId: null,
@@ -133,9 +132,14 @@ export const useSimulationStore = create<SimulationState>()(
                         isVoiceProcessing: false,
                     };
                 }
-                return isPlaying && !state.isPlaying
-                    ? { isPlaying, mapView: { incidentId: state.focusedIncidentId } }
-                    : { isPlaying };
+                if (isPlaying && !state.isPlaying) {
+                    const queued = state.incidents.find(incident => incident.status === "PENDING" && !isCommandRecord(incident));
+                    return {
+                        isPlaying, mapView: { incidentId: state.focusedIncidentId },
+                        missionProgress: queued ? { id: queued.id, phase: "signal" } : null,
+                    };
+                }
+                return { isPlaying };
             }),
 
             pauseSimulation: () => {
@@ -153,6 +157,7 @@ export const useSimulationStore = create<SimulationState>()(
                 set(state => ({
                     incidents: [...state.incidents, record],
                     logs: [...state.logs, `[${state.time}s] New Signal: ${record.id}`],
+                    missionProgress: record.status === "PENDING" && !state.spotlightId ? { id: record.id, phase: "signal" } : state.missionProgress,
                 }));
                 writeDemo({ action: "insert", incident: record }, () => {
                     get().showNotification("Could not save the report. Try again shortly.", "error");
@@ -194,7 +199,13 @@ export const useSimulationStore = create<SimulationState>()(
                 mapView: focusedIncidentId ? { incidentId: focusedIncidentId } : state.mapView,
             })),
             showGlobalMap: () => set({ mapView: { incidentId: null } }),
-            receiveSOS: id => set({ focusedIncidentId: id, mapView: { incidentId: id }, incomingAlert: { id, source: "sos" } }),
+            receiveSOS: id => set(state => ({
+                focusedIncidentId: id, mapView: { incidentId: id }, incomingAlert: { id, source: "sos", receivedAt: Date.now() },
+                missionProgress: state.spotlightId ? state.missionProgress : { id, phase: "response" },
+            })),
+            advanceMission: (id, phase) => set(state =>
+                (state.spotlightId !== id || (state.missionProgress?.id === id && state.missionProgress.phase === phase))
+                    ? state : { missionProgress: { id, phase } }),
 
             showNotification: (message, type = "info") => {
                 set({ notification: { message, type } });
@@ -208,8 +219,6 @@ export const useSimulationStore = create<SimulationState>()(
             setIsReportOpen: (isReportOpen) => set({ isReportOpen }),
 
             setIsGeneratingReport: (isGeneratingReport) => set({ isGeneratingReport }),
-
-            setRawThinkingProcess: (rawThinkingProcess) => set({ rawThinkingProcess }),
 
             setActiveAgent: (activeAgent) => set({ activeAgent }),
             setActiveModel: (activeModel) => set({ activeModel }),
@@ -228,7 +237,7 @@ export const useSimulationStore = create<SimulationState>()(
 
             spotlightId: null,
             setSpotlightId: (spotlightId) => set(spotlightId
-                ? { spotlightId, focusedIncidentId: spotlightId, mapView: { incidentId: spotlightId }, incomingAlert: { id: spotlightId, source: "simulation" } }
+                ? { spotlightId, focusedIncidentId: spotlightId, mapView: { incidentId: spotlightId }, missionProgress: { id: spotlightId, phase: "review" }, incomingAlert: { id: spotlightId, source: "simulation", receivedAt: Date.now() } }
                 : { spotlightId }),
             processingBatch: [],
             setProcessingBatch: (processingBatch) => set({ processingBatch }),

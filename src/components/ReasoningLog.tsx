@@ -1,28 +1,32 @@
 "use client";
 
+import { memo } from "react";
 import { Activity, CheckCircle2, CircleHelp, Clock3, PanelRightClose, Sparkles } from "lucide-react";
 import { IncidentConditions } from "./IncidentConditions";
 import { VoiceReplyCard } from "./VoiceReplyCard";
 import { useSimulationStore } from "@/lib/store";
 import { humanize, incidentActivity, isActiveAlert, isCommandRecord, nextStep, quickEstimate, waitingApproval } from "@/lib/humanize";
 import { incidentTitle, signalSummary, timeLabel, verificationLabel } from "@/lib/incident-display";
+import { reviewDetail, reviewLabel } from "@/lib/mission-progress";
 import { cn } from "@/lib/utils";
 
-export function ReasoningLog({ onCollapse }: { onCollapse: () => void }) {
+export const ReasoningLog = memo(function ReasoningLog({ onCollapse }: { onCollapse: () => void }) {
     const incidents = useSimulationStore(state => state.incidents);
     const spotlight = useSimulationStore(state => state.spotlightId);
     const focused = useSimulationStore(state => state.focusedIncidentId);
-    const agent = useSimulationStore(state => state.activeAgent);
+    const progress = useSimulationStore(state => state.missionProgress);
     const commands = useSimulationStore(state => state.commandActivity);
     const busy = useSimulationStore(state => state.isVoiceProcessing);
 
     const active = incidents.filter(isActiveAlert);
     const incident = active.find(item => item.id === focused) ?? active.find(item => item.id === spotlight);
     const reviewing = incident?.status === "ANALYZING" || incident?.status === "PENDING";
+    const checkingOutlook = !!incident && reviewing && progress?.id === incident.id && progress.phase === "outlook";
     const verification = verificationLabel(incident?.verification_status);
     const snippets = incident?.display_reasoning?.map(line => humanize(line)).filter(line => line && line !== quickEstimate) ?? [];
     const summary = incident && (reviewing ? [
-        agent && incident.id === spotlight ? humanize(agent, "The initial review") + " is checking the report." : "The initial review is underway.",
+        checkingOutlook ? "Bringing together the report and available field conditions for the 15-minute outlook."
+            : incident.status === "PENDING" ? "This report is waiting for its turn." : reviewDetail(incident.type),
     ] : snippets.length ? [...new Set(snippets)].slice(0, 3) : [incident.analysis_mode === "RATE_LIMITED_FALLBACK"
         ? "The original report is available in the Emergency Feed." : signalSummary(incident)]);
     const activity = [
@@ -37,7 +41,7 @@ export function ReasoningLog({ onCollapse }: { onCollapse: () => void }) {
         <>
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-outline bg-white/70 px-3 py-2.5">
                 <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight"><Sparkles className="size-[18px] text-brand" /> AI Assistant</h2>
-                <div className="flex items-center gap-1.5">{incident && (reviewing ? <span className="pill bg-blue-50 text-blue-800">Reviewing</span> :
+                <div className="flex items-center gap-1.5">{incident && (reviewing ? <span className="pill bg-blue-50 text-blue-800">{checkingOutlook ? "Outlook" : "Reviewing"}</span> :
                     <span title={verification.description} className={cn("pill", verification.tone)}>{incident.verification_status === "VERIFIED" && <CheckCircle2 className="size-3.5" />}{verification.label}</span>)}
                     <button type="button" onClick={onCollapse} className="ui-button min-h-7 px-2 py-1" aria-label="Collapse AI Assistant"><PanelRightClose className="size-4" /></button>
                 </div>
@@ -50,8 +54,9 @@ export function ReasoningLog({ onCollapse }: { onCollapse: () => void }) {
                         {busy && <p role="status" className="mb-2 text-xs text-slate-600">Checking your command…</p>}
                         {incident && summary ? (
                             <div className="space-y-3">
-                                <div className="space-y-1.5">
+                                <div className="brief-transition space-y-1.5" key={incident.id + (checkingOutlook ? "outlook" : incident.status)} aria-live="polite">
                                     <h4 className="text-sm font-extrabold">{incidentTitle(incident.id, incident.category)}</h4>
+                                    {reviewing && <p className="flex items-center gap-1.5 text-xs font-semibold text-teal-200"><span className="mission-dot mission-pulse" aria-hidden="true" />{checkingOutlook ? "Calculating outlook" : incident.status === "PENDING" ? "In queue" : reviewLabel(incident.type)}</p>}
                                     {incident.analysis_mode === "RATE_LIMITED_FALLBACK" && <p className="text-xs font-semibold text-amber-900">{quickEstimate}</p>}
                                     <ul className="list-disc space-y-1 ps-4 text-[13px] leading-relaxed text-slate-700">
                                         {summary.map(item => <li key={item}>{item}</li>)}
@@ -87,4 +92,4 @@ export function ReasoningLog({ onCollapse }: { onCollapse: () => void }) {
             </div>
         </>
     );
-}
+});

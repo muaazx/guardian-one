@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FileText, Globe2, Play, Square, Timer } from "lucide-react";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { SosQrButton } from "./SosQrButton";
 import { BrandMark } from "./BrandMark";
 import { humanize, isCommandRecord } from "@/lib/humanize";
@@ -14,10 +14,23 @@ import { requestOperation } from "@/lib/coordinate-request";
 import { cn } from "@/lib/utils";
 import type { Incident, MissionReport } from "@/lib/types";
 
-export function WorkspaceHeader({ current, visible = true, onIntro }: {
+const SimulationClock = memo(function SimulationClock() {
+    const time = useSimulationStore(state => state.time);
+    const playing = useSimulationStore(state => state.isPlaying);
+    const minutes = String(Math.floor(time / 60)).padStart(2, "0");
+    const seconds = String(time % 60).padStart(2, "0");
+    return (
+        <span className={cn("pill tabular-nums", playing ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600")} aria-label={`Simulation time ${minutes}:${seconds}`}>
+            {playing ? <span className="size-1.5 rounded-full bg-emerald-600" /> : <Timer className="size-3.5" />}
+            {playing && <span className="hidden sm:inline">Live</span>} {minutes}:{seconds}
+        </span>
+    );
+});
+
+export const WorkspaceHeader = memo(function WorkspaceHeader({ current, visible = true, onIntro }: {
     current: "command" | "responder"; visible?: boolean; onIntro?: () => void;
 }) {
-    const time = useSimulationStore(state => state.time);
+    const started = useSimulationStore(state => state.time > 0);
     const playing = useSimulationStore(state => state.isPlaying);
     const complete = useSimulationStore(state => state.isMissionComplete);
     const canReport = useSimulationStore(state => state.incidents.some(incident => !isCommandRecord(incident) && (incident.status === "TRIAGED" || incident.status === "RESOLVED")));
@@ -76,12 +89,9 @@ export function WorkspaceHeader({ current, visible = true, onIntro }: {
         }
     }
 
-    const minutes = String(Math.floor(time / 60)).padStart(2, "0");
-    const seconds = String(time % 60).padStart(2, "0");
-
     return (
         <>
-            <header hidden={!visible} className={cn("relative z-30 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline px-4 py-2.5 sm:px-5", current === "command" && "hud-glass pointer-events-auto mx-2 mt-2 rounded-2xl border px-2.5 py-2 sm:mx-4 sm:mt-3 lg:min-h-14 lg:flex-nowrap lg:gap-x-2 lg:py-0", current === "responder" && "bg-white", !visible && "hidden")}>
+            <header hidden={!visible} className={cn("relative z-30 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline px-4 py-2.5 sm:px-5", current === "command" && "hud-surface pointer-events-auto mx-2 mt-2 rounded-2xl border px-2.5 py-2 sm:mx-4 sm:mt-3 lg:min-h-14 lg:flex-nowrap lg:gap-x-2 lg:py-0", current === "responder" && "bg-white", !visible && "hidden")}>
                 <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-lg font-heading text-base font-extrabold tracking-tight">
                     <BrandMark /> <span className={current === "command" ? "sr-only sm:not-sr-only" : ""}>Guardian One</span>
                 </Link>
@@ -98,7 +108,7 @@ export function WorkspaceHeader({ current, visible = true, onIntro }: {
                         <>
                             <button type="button" className="ui-button ui-primary" onClick={toggleSimulation} disabled={resetting || complete}>
                                 {playing ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
-                                {playing ? "Stop" : complete ? "Simulation Complete" : time ? "Resume Simulation" : "Start Simulation"}
+                                {playing ? "Stop" : complete ? "Simulation Complete" : started ? "Resume Simulation" : "Start Simulation"}
                             </button>
                             <button type="button" className="ui-button" disabled={resetting || generating || dispatching || !canReport} onClick={openReport}>
                                 <FileText className="size-3.5" /> {generating ? "Preparing Report…" : "View Report"}
@@ -107,10 +117,7 @@ export function WorkspaceHeader({ current, visible = true, onIntro }: {
                             <button type="button" className="ui-button px-2.5" onClick={onIntro}><Globe2 className="size-4" /> <span className="hidden md:inline">Orbital Intro</span><span className="sr-only md:hidden">Orbital Intro</span></button>
                         </>
                     )}
-                    <span className={cn("pill tabular-nums", playing ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600")} aria-label={`Simulation time ${minutes}:${seconds}`}>
-                        {playing ? <span className="size-1.5 rounded-full bg-emerald-600" /> : <Timer className="size-3.5" />}
-                        {playing && <span className="hidden sm:inline">Live</span>} {minutes}:{seconds}
-                    </span>
+                    <SimulationClock />
                     <OperatorControls onReset={reset} resetting={resetting} />
                 </div>
             </header>
@@ -123,4 +130,4 @@ export function WorkspaceHeader({ current, visible = true, onIntro }: {
             {current === "command" && <MissionReportModal />}
         </>
     );
-}
+});
