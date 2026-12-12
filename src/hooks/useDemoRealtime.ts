@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { toIncident, type IncidentRow } from "@/lib/demo-data";
 import { demoRefreshEvent, demoRevision, settleDemoWrites } from "@/lib/demo-sync";
 import { useSimulationStore } from "@/lib/store";
+import { isActiveAlert } from "@/lib/humanize";
 import { browserSupabase } from "@/lib/supabase-browser";
 
 export function useDemoRealtime() {
@@ -16,6 +17,7 @@ export function useDemoRealtime() {
         let needsRefresh = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let knownIds = new Set<string>();
+        let hasSnapshot = false;
 
         async function refresh() {
             if (reading || !active) return;
@@ -38,7 +40,10 @@ export function useDemoRealtime() {
                     const incidents = incidentsResult.data.map(toIncident);
                     const ids = new Set(incidentsResult.data.map(row => row.id));
                     const wasReset = knownIds.size > 0 && [...knownIds].every(id => !ids.has(id));
+                    const newestSOS = hasSnapshot ? incidents.findLast(incident => incident.id.startsWith("SOS-") &&
+                        isActiveAlert(incident) && incident.storage_id && !knownIds.has(incident.storage_id)) : undefined;
                     knownIds = ids;
+                    hasSnapshot = true;
                     if (wasReset) useSimulationStore.getState().resetSimulation();
 
                     const previous = useSimulationStore.getState();
@@ -59,6 +64,7 @@ export function useDemoRealtime() {
                             `[${log.agent}${log.model_id ? ` · ${log.model_id}` : ""}] ${log.detail}`
                         ),
                     });
+                    if (newestSOS) useSimulationStore.getState().setFocusedIncidentId(newestSOS.id);
                 } while (needsRefresh);
             } finally {
                 reading = false;

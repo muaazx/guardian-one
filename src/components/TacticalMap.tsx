@@ -1,8 +1,8 @@
 "use client";
 
 import { APILoadingStatus, APIProvider, AdvancedMarker, InfoWindow, Map, useApiLoadingStatus, useMap, type MapEvent } from "@vis.gl/react-google-maps";
-import { Activity, ArrowUpRight, AudioLines, CheckCircle2, FileText, MapPin, ShieldAlert, Video } from "lucide-react";
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Activity, ArrowUpRight, AudioLines, CheckCircle2, FileText, Globe2, MapPin, RotateCw, ShieldAlert, Square, Video } from "lucide-react";
+import { Component, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { dispatchedTeams, hasMapLocation, incidentMapsUrl, incidentTitle, priorityLabels, teamLabel, verificationLabel } from "@/lib/incident-display";
 import { humanize, isActiveAlert, waitingApproval } from "@/lib/humanize";
 import { useSimulationStore } from "@/lib/store";
@@ -11,10 +11,11 @@ import { settleDemoWrites } from "@/lib/demo-sync";
 import { watchGoogleMapsFailures } from "@/lib/google-maps-failures";
 import { cn } from "@/lib/utils";
 import type { Incident } from "@/lib/types";
+import { PhotorealisticGlobe, type GlobeControls } from "./PhotorealisticGlobe";
 import { pinColors, TacticalSectorBoard } from "./TacticalSectorBoard";
 
 const scenarioCenter = { lat: 40.7128, lng: -74.006 };
-const mapTimeout = 9_000;
+type MapMode = "3d" | "2d";
 type MapPhase = "loading" | "ready" | "failed";
 
 function CameraFocus({ target }: { target?: Incident }) {
@@ -196,81 +197,162 @@ function retryUnloadedSdk() {
 export function TacticalMap() {
     const incidents = useSimulationStore(state => state.incidents).filter(isActiveAlert);
     const focused = useSimulationStore(state => state.focusedIncidentId);
+    const mapView = useSimulationStore(state => state.mapView);
+    const showGlobal = useSimulationStore(state => state.showGlobalMap);
     const hasActiveExercise = useSimulationStore(state => state.time > 0 || state.isPlaying || state.pendingDispatchCount > 0 || state.isVoiceProcessing);
-    const spotlight = useSimulationStore(state => state.spotlightId);
     const focus = useSimulationStore(state => state.setFocusedIncidentId);
     const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
     const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
     const [attempt, setAttempt] = useState(0);
-    const latestAttempt = useRef(0);
-    const [phase, setPhase] = useState<MapPhase>(apiKey && mapId ? "loading" : "failed");
+    const [mode, setMode] = useState<MapMode>("3d");
+    const [phase, setPhase] = useState<MapPhase>(apiKey ? "loading" : "failed");
+    const [globeUnavailable, setGlobeUnavailable] = useState(false);
     const [authorizationFailed, setAuthorizationFailed] = useState(false);
     const [watchingFailures, setWatchingFailures] = useState(false);
+    const [orbiting, setOrbiting] = useState(false);
     const panel = useRef<HTMLDivElement>(null);
     const mapFrame = useRef<HTMLDivElement>(null);
-    const fail = useCallback(() => {
+    const globe = useRef<GlobeControls>(null);
+    const current = useRef({ attempt: 0, mode: "3d" as MapMode, failed: false });
+
+    const failAll = useCallback(() => {
+        current.current.failed = true;
         if (mapFrame.current) mapFrame.current.hidden = true;
+        setOrbiting(false);
         setPhase("failed");
     }, []);
-    const failAttempt = useCallback(() => { if (latestAttempt.current === attempt) fail(); }, [attempt, fail]);
-    const failAuthorization = useCallback(() => { setAuthorizationFailed(true); fail(); }, [fail]);
-    const ready = useCallback(() => setPhase(previous => previous === "loading" ? "ready" : previous), []);
+    const failAuthorization = useCallback(() => { setAuthorizationFailed(true); failAll(); }, [failAll]);
+
+    const failMode = useCallback(() => {
+        if (current.current.failed || current.current.mode !== mode || current.current.attempt !== attempt) return;
+        if (mode === "3d" && mapId) {
+            current.current.mode = "2d";
+            setGlobeUnavailable(true);
+            setOrbiting(false);
+            setPhase("loading");
+            setMode("2d");
+        } else {
+            failAll();
+        }
+    }, [mode, mapId, attempt, failAll]);
+
+    const ready = useCallback(() => {
+        if (!current.current.failed && current.current.mode === mode && current.current.attempt === attempt) setPhase("ready");
+    }, [mode, attempt]);
+    const resourceFailed = useEffectEvent(failMode);
+    const providerFailed = useCallback(() => {
+        if (current.current.attempt === attempt) failAll();
+    }, [attempt, failAll]);
 
     useEffect(() => {
-        if (!apiKey || !mapId) return;
-        const stop = watchGoogleMapsFailures(panel.current, failAuthorization, fail);
+        if (!apiKey) return;
+        const stop = watchGoogleMapsFailures(panel.current, failAuthorization, () => resourceFailed());
         setWatchingFailures(true);
         return stop;
-    }, [apiKey, mapId, failAuthorization, fail]);
+    }, [apiKey, failAuthorization]);
 
     useEffect(() => {
         if (!watchingFailures || phase !== "loading") return;
-        const timer = setTimeout(fail, mapTimeout);
+        const timer = setTimeout(failMode, mode === "3d" ? 12_000 : 9_000);
         return () => clearTimeout(timer);
-    }, [attempt, phase, fail, watchingFailures]);
+    }, [mode, attempt, phase, failMode, watchingFailures]);
 
     function retry() {
-        if (authorizationFailed && typeof window.google?.maps?.Map === "function") {
+        if (authorizationFailed && typeof window.google?.maps?.importLibrary === "function") {
             // An initialized SDK caches authorization in the page. Keep an active exercise open.
             if (hasActiveExercise) window.open(window.location.href, "_blank", "noopener,noreferrer");
             else window.location.reload();
             return;
         }
         retryUnloadedSdk();
+        const next = current.current.attempt + 1;
+        current.current = { attempt: next, mode: "3d", failed: false };
         setAuthorizationFailed(false);
+        setGlobeUnavailable(false);
+        setOrbiting(false);
         setPhase("loading");
-        setAttempt(++latestAttempt.current);
+        setMode("3d");
+        setAttempt(next);
     }
 
-    const visible = incidents.filter(incident => hasMapLocation(incident) && !incident.manual_trace_required && (incident.status !== "PENDING" || incident.id === focused));
-    const selectedPin = visible.find(incident => incident.id === focused);
-    const cameraTarget = selectedPin ?? visible.find(incident => incident.id === spotlight);
-    const selected = incidents.find(incident => incident.id === focused) ??
-        incidents.find(incident => incident.id === spotlight) ?? incidents.at(-1);
+    function switchMode(next: MapMode) {
+        if (mode === next || current.current.failed) return;
+        globe.current?.stop();
+        current.current.mode = next;
+        setPhase("loading");
+        setMode(next);
+    }
+
+    const located = incidents.filter(incident => hasMapLocation(incident) && !incident.manual_trace_required);
+    const selectedPin = located.find(incident => incident.id === focused);
+    const target = located.find(incident => incident.id === mapView.incidentId);
+    const selected = incidents.find(incident => incident.id === focused) ?? incidents.at(-1);
     const mapsUrl = selectedPin && incidentMapsUrl(selectedPin);
     const pending = selected?.auth_status === "PENDING" ? selected : incidents.find(incident => incident.auth_status === "PENDING");
     const activeAlerts = incidents.length;
+    const globeReady = phase === "ready" && mode === "3d";
+    const orbitSite = selectedPin ?? target;
 
     return (
         <div className="relative isolate flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-white">
             <div ref={panel} className="relative w-full min-h-[420px] flex-1 bg-white lg:min-h-0">
-                {apiKey && mapId && watchingFailures && phase !== "failed" && (
-                    <div ref={mapFrame} inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0", phase !== "ready" && "pointer-events-none [clip-path:inset(100%)]")}>
-                        <MapBoundary key={attempt} onFailure={failAttempt}>
-                            <APIProvider apiKey={apiKey} language="en" onError={failAttempt}>
-                                <InteractiveMap incidents={visible} selected={selectedPin} target={cameraTarget} onSelect={focus} onReady={ready} onFailure={fail} onAuthorizationFailure={failAuthorization} />
-                            </APIProvider>
-                        </MapBoundary>
+                {apiKey && watchingFailures && phase !== "failed" && (
+                    <div ref={mapFrame} inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0 isolate", phase !== "ready" && "pointer-events-none")}>
+                        <APIProvider key={attempt} apiKey={apiKey} version="beta" language="en" onError={providerFailed}>
+                            <MapBoundary key={mode} onFailure={failMode}>
+                                {mode === "3d" ? (
+                                    <PhotorealisticGlobe controls={globe} incidents={located} selected={selectedPin} target={target} view={mapView}
+                                        onSelect={focus} onReady={ready} onFailure={failMode} onOrbitChange={setOrbiting} />
+                                ) : (
+                                    <InteractiveMap incidents={located} selected={selectedPin} target={target} onSelect={focus} onReady={ready}
+                                        onFailure={failMode} onAuthorizationFailure={failAuthorization} />
+                                )}
+                            </MapBoundary>
+                        </APIProvider>
                     </div>
                 )}
                 {phase !== "ready" && (
-                    <TacticalSectorBoard incidents={incidents} selected={selected} onSelect={focus} onRetry={retry} loading={phase === "loading"} configured={!!(apiKey && mapId)} freshTab={authorizationFailed && hasActiveExercise} />
+                    <div className="absolute inset-0 z-1 bg-white">
+                        <TacticalSectorBoard incidents={incidents} selected={selected} onSelect={focus} onRetry={retry} loading={phase === "loading"}
+                            configured={!!apiKey} freshTab={authorizationFailed && hasActiveExercise} />
+                    </div>
                 )}
-                <div className="pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 shadow-sm">
-                    <Activity aria-hidden="true" className="size-4 text-teal-700" /> <span className="tabular-nums">{activeAlerts} {activeAlerts === 1 ? "Active Alert" : "Active Alerts"}</span>
+                <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
+                    <span className="flex min-h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-900 shadow-sm">
+                        <Activity aria-hidden="true" className="size-3.5 text-teal-700" /> <span className="tabular-nums">{activeAlerts} {activeAlerts === 1 ? "Active Alert" : "Active Alerts"}</span>
+                    </span>
+                    {apiKey && phase !== "failed" && (
+                        <div role="group" aria-label="Map view" className="pointer-events-auto flex rounded-full border border-slate-200 bg-white p-0.5 text-xs font-semibold shadow-sm">
+                            {([["3d", "3D Globe", globeUnavailable], ["2d", "2D Map", !mapId]] as const).map(([value, label, disabled]) => (
+                                <button key={value} type="button" aria-pressed={mode === value} disabled={disabled}
+                                    title={disabled ? `${label} is unavailable here` : undefined} onClick={() => switchMode(value)}
+                                    className={cn("min-h-7 rounded-full px-2.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50",
+                                        mode === value && "bg-teal-50 font-bold text-teal-900 hover:bg-teal-50")}>{label}</button>
+                            ))}
+                        </div>
+                    )}
+                    {globeReady && (
+                        <>
+                            <button type="button" className="ui-button pointer-events-auto min-h-8 px-2.5 py-1 text-xs shadow-sm" onClick={showGlobal}>
+                                <Globe2 className="size-3.5" aria-hidden="true" /> Global View
+                            </button>
+                            {orbitSite && (
+                                <button type="button" className="ui-button pointer-events-auto min-h-8 px-2.5 py-1 text-xs shadow-sm"
+                                    onClick={() => orbiting ? globe.current?.stop() : globe.current?.orbit(orbitSite.location)}>
+                                    {orbiting ? <Square className="size-3.5" aria-hidden="true" /> : <RotateCw className="size-3.5" aria-hidden="true" />}
+                                    {orbiting ? "Stop Orbit" : "Orbit Site"}
+                                </button>
+                            )}
+                        </>
+                    )}
                 </div>
+                {globeReady && selectedPin?.priority === "CRITICAL" && (
+                    <span className="pointer-events-none absolute bottom-10 left-3 z-10 rounded-full border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-900">
+                        Illustrative 450 m ring
+                    </span>
+                )}
                 {phase === "ready" && mapsUrl && (
-                    <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ui-button absolute top-4 right-3 z-10 max-w-[50%] text-xs text-blue-700 shadow-sm">
+                    <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ui-button absolute right-3 bottom-10 z-10 min-h-8 px-2.5 py-1 text-xs text-blue-700 shadow-sm">
                         <ArrowUpRight className="size-3.5 shrink-0" /> Open in Google Maps
                     </a>
                 )}

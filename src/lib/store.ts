@@ -25,6 +25,8 @@ interface SimulationState {
     setIsMockMode: (isMockMode: boolean) => void;
     focusedIncidentId: string | null;
     setFocusedIncidentId: (id: string | null) => void;
+    mapView: { incidentId: string | null };
+    showGlobalMap: () => void;
     notification: { message: string, type: "error" | "success" | "info" } | null;
     showNotification: (message: string, type?: "error" | "success" | "info") => void;
     report: MissionReport | null;
@@ -77,6 +79,7 @@ const initialState = {
     logs: [] as string[],
     isMockMode: false,
     focusedIncidentId: null,
+    mapView: { incidentId: null as string | null },
     notification: null,
     report: null,
     isMissionComplete: false,
@@ -121,11 +124,14 @@ export const useSimulationStore = create<SimulationState>()(
                         activeAgent: null,
                         activeModel: null,
                         spotlightId: null,
+                        mapView: { incidentId: null },
                         processingBatch: [],
                         isVoiceProcessing: false,
                     };
                 }
-                return { isPlaying };
+                return isPlaying && !state.isPlaying
+                    ? { isPlaying, mapView: { incidentId: state.focusedIncidentId } }
+                    : { isPlaying };
             }),
 
             addIncident: (incident) => {
@@ -170,7 +176,11 @@ export const useSimulationStore = create<SimulationState>()(
 
             setIsMockMode: (isMockMode) => set({ isMockMode }),
 
-            setFocusedIncidentId: (focusedIncidentId) => set({ focusedIncidentId }),
+            setFocusedIncidentId: (focusedIncidentId) => set(state => ({
+                focusedIncidentId,
+                mapView: focusedIncidentId ? { incidentId: focusedIncidentId } : state.mapView,
+            })),
+            showGlobalMap: () => set({ mapView: { incidentId: null } }),
 
             showNotification: (message, type = "info") => {
                 set({ notification: { message, type } });
@@ -203,7 +213,9 @@ export const useSimulationStore = create<SimulationState>()(
             setActiveAbortController: (controller) => set({ activeAbortController: controller }),
 
             spotlightId: null,
-            setSpotlightId: (spotlightId) => set({ spotlightId }),
+            setSpotlightId: (spotlightId) => set(spotlightId
+                ? { spotlightId, focusedIncidentId: spotlightId, mapView: { incidentId: spotlightId } }
+                : { spotlightId }),
             processingBatch: [],
             setProcessingBatch: (processingBatch) => set({ processingBatch }),
 
