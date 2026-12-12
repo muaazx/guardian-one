@@ -18,6 +18,7 @@ export function useDemoRealtime() {
         let timer: ReturnType<typeof setTimeout> | undefined;
         let knownIds = new Set<string>();
         let hasSnapshot = false;
+        const receivedSOS = new Set<string>();
 
         async function refresh() {
             if (reading || !active) return;
@@ -40,8 +41,9 @@ export function useDemoRealtime() {
                     const incidents = incidentsResult.data.map(toIncident);
                     const ids = new Set(incidentsResult.data.map(row => row.id));
                     const wasReset = knownIds.size > 0 && [...knownIds].every(id => !ids.has(id));
-                    const newestSOS = hasSnapshot ? incidents.findLast(incident => incident.id.startsWith("SOS-") &&
-                        isActiveAlert(incident) && incident.storage_id && !knownIds.has(incident.storage_id)) : undefined;
+                    const newestSOS = incidents.findLast(incident => incident.id.startsWith("SOS-") && isActiveAlert(incident) &&
+                        incident.storage_id && (receivedSOS.has(incident.storage_id) || (hasSnapshot && !knownIds.has(incident.storage_id))));
+                    for (const id of ids) receivedSOS.delete(id);
                     knownIds = ids;
                     hasSnapshot = true;
                     if (wasReset) useSimulationStore.getState().resetSimulation();
@@ -64,7 +66,7 @@ export function useDemoRealtime() {
                             `[${log.agent}${log.model_id ? ` · ${log.model_id}` : ""}] ${log.detail}`
                         ),
                     });
-                    if (newestSOS) useSimulationStore.getState().setFocusedIncidentId(newestSOS.id);
+                    if (newestSOS) useSimulationStore.getState().receiveSOS(newestSOS.id);
                 } while (needsRefresh);
             } finally {
                 reading = false;
@@ -81,7 +83,11 @@ export function useDemoRealtime() {
             config: { postgres_changes_options: { wait: true } },
         });
         for (const table of ["incidents", "agent_logs", "dispatches"]) {
-            channel.on("postgres_changes", { event: "*", schema: "public", table }, scheduleRefresh);
+            channel.on("postgres_changes", { event: "*", schema: "public", table }, event => {
+                if (table === "incidents" && event.eventType === "INSERT" && typeof event.new.id === "string" &&
+                    typeof event.new.source_ref === "string" && event.new.source_ref.startsWith("SOS-")) receivedSOS.add(event.new.id);
+                scheduleRefresh();
+            });
         }
         channel.subscribe(status => {
             if (status === "SUBSCRIBED") scheduleRefresh();

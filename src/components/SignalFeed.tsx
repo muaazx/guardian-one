@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, CirclePlay, FileText, MapPin, Radio, X } from "lucide-react";
+import { Activity, CirclePlay, FileText, MapPin, PanelLeftClose, Radio, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { approximateLocation, humanize, isActiveAlert, quickEstimate, waitingApproval } from "@/lib/humanize";
 import { useSimulationStore } from "@/lib/store";
@@ -21,7 +21,7 @@ function isReviewing(incident: Incident) {
     return incident.status === "ANALYZING" || incident.auth_status === "PENDING";
 }
 
-export function SignalFeed() {
+export function SignalFeed({ onCollapse }: { onCollapse: () => void }) {
     const incidents = useSimulationStore(state => state.incidents).filter(isActiveAlert);
     const playing = useSimulationStore(state => state.isPlaying);
     const focus = useSimulationStore(state => state.setFocusedIncidentId);
@@ -68,9 +68,6 @@ export function SignalFeed() {
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-outline pt-2.5">
                     <button type="button" aria-pressed={incident.id === focused} className="ui-link inline-flex items-center gap-1.5" onClick={() => {
                             focus(incident.id);
-                            if (!window.matchMedia("(min-width: 64rem)").matches) {
-                                document.getElementById("incident-map")?.scrollIntoView({ block: "nearest" });
-                            }
                         }}>
                             <MapPin className="size-3.5" /> {hasMapLocation(incident) && !incident.manual_trace_required ? "Show on Map" : "Select report"}
                         </button>
@@ -102,10 +99,11 @@ export function SignalFeed() {
 
     return (
         <>
-            <div className="shrink-0 border-b border-outline bg-white/70 px-4 pt-3 pb-2.5 lg:px-4">
+            <div className="shrink-0 border-b border-outline bg-white/70 px-3 pt-3 pb-2.5">
                 <div className="flex items-center justify-between gap-2">
                     <h2 className="text-base font-extrabold tracking-tight">Emergency Feed</h2>
-                    <span className="pill bg-emerald-50 text-emerald-800"><span className="size-1.5 rounded-full bg-emerald-600" /> Live</span>
+                    <div className="flex items-center gap-1.5"><span className="pill bg-emerald-50 text-emerald-800"><span className="size-1.5 rounded-full bg-emerald-600" /> Live</span>
+                        <button type="button" onClick={onCollapse} className="ui-button min-h-7 px-2 py-1" aria-label="Collapse Emergency Feed"><PanelLeftClose className="size-4" /></button></div>
                 </div>
                 <div aria-label="Filter emergency feed" className="mt-2 flex flex-wrap gap-1.5">
                     {([["All", incidents.length], ["Urgent", urgentCount], ["In Queue", queuedCount]] as const).map(([label, count]) => (
@@ -117,7 +115,7 @@ export function SignalFeed() {
                 </div>
             </div>
             {active && (
-                <section aria-label="Active review" tabIndex={0} className="max-h-40 shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-b border-outline px-4 py-2.5">
+                <section aria-label="Active review" tabIndex={0} className="max-h-[44%] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-b border-outline px-4 py-2.5">
                     <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-600"><Activity className="size-3.5 text-blue-700" /> Reviewing Now</h3>
                     {renderIncident(active, true)}
                 </section>

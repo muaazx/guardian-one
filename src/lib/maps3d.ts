@@ -15,7 +15,7 @@ export interface GlobeElement extends HTMLElement, Camera3D {
 }
 
 export interface GlobeLibrary {
-    Map3DElement: new (options: Camera3D & { mode: "HYBRID"; defaultUIHidden: boolean }) => GlobeElement;
+    Map3DElement: new (options: Camera3D & { mode: "HYBRID"; defaultUIHidden: boolean; gestureHandling: "GREEDY" }) => GlobeElement;
     Marker3DInteractiveElement: new (options: {
         position: google.maps.LatLngAltitudeLiteral;
         altitudeMode: AltitudeMode;

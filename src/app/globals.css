@@ -31,11 +31,74 @@
   .pill { @apply inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold; }
 }
 
-@media screen and (min-width: 64rem) {
+@media screen {
   html:has(#command-dashboard), body:has(#command-dashboard) {
     overflow: hidden;
     overscroll-behavior: none;
   }
+}
+
+#command-dashboard {
+  --hud-top: 8.75rem;
+  --hud-bottom: 7.85rem;
+}
+
+@media screen and (min-width: 64rem) {
+  #command-dashboard {
+    --hud-top: 5.05rem;
+    --hud-bottom: 5rem;
+  }
+}
+
+.hud-glass {
+  background: rgb(249 252 252 / 0.94);
+  border-color: rgb(255 255 255 / 0.75);
+  box-shadow: 0 12px 36px rgb(3 13 24 / 0.23), 0 1px 3px rgb(3 13 24 / 0.12);
+  backdrop-filter: blur(16px);
+}
+
+.hud-item {
+  min-height: 2.15rem;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.sector-canvas {
+  background-image: linear-gradient(rgb(165 243 233 / 0.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(165 243 233 / 0.12) 1px, transparent 1px),
+    radial-gradient(ellipse at 50% 40%, #284653 0%, #101e2b 70%);
+  background-size: 48px 48px, 48px 48px, 100% 100%;
+}
+
+.launch-card {
+  background: linear-gradient(145deg, rgb(10 28 37 / 0.97), rgb(15 35 46 / 0.92));
+  box-shadow: 0 20px 65px rgb(2 12 19 / 0.42);
+  backdrop-filter: blur(18px);
+  pointer-events: auto;
+}
+
+.intro-overlay {
+  opacity: 1;
+  transition: opacity 340ms ease, visibility 340ms;
+}
+.intro-overlay .launch-card { transition: transform 340ms ease; }
+.intro-overlay[data-visible="false"] { opacity: 0; visibility: hidden; }
+.intro-overlay[data-visible="false"] .launch-card { transform: translateY(12px); pointer-events: none; }
+
+.hud-panel-left { --hud-enter-x: -12px; }
+.hud-panel-right { --hud-enter-x: 12px; }
+.hud-panel { animation: hud-arrive 320ms ease-out both; }
+.hud-dock, .alert-banner { animation: hud-arrive 260ms ease-out both; }
+
+@keyframes hud-arrive {
+  from { opacity: 0; transform: translate(var(--hud-enter-x, 0), var(--hud-enter-y, 8px)); }
+  to { opacity: 1; transform: translate(0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-overlay, .intro-overlay .launch-card { transition: none; }
+  .hud-panel, .hud-dock, .alert-banner { animation: none; }
 }
 
 .gm-style { background: #ffffff; font-family: var(--font-inter), sans-serif; }

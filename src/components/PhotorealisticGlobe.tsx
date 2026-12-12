@@ -9,6 +9,7 @@ import type { Incident, Priority } from "@/lib/types";
 const globalCamera: Camera3D = { center: { lat: 24, lng: -20, altitude: 0 }, range: 18_000_000, tilt: 0, heading: 0 };
 const pinColors: Record<Priority, string> = { CRITICAL: "#b91c1c", HIGH: "#c2410c", MEDIUM: "#b45309", LOW: "#1d4ed8" };
 const orbitDuration = 14_000;
+const introOrbitDuration = 84_000;
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export interface GlobeControls {
@@ -68,12 +69,13 @@ function GlobePin({ scene, incident, selected, onSelect }: {
     return null;
 }
 
-export function PhotorealisticGlobe({ controls, incidents, selected, target, view, onSelect, onReady, onFailure, onOrbitChange }: {
+export function PhotorealisticGlobe({ controls, incidents, selected, target, view, intro, onSelect, onReady, onFailure, onOrbitChange }: {
     controls: Ref<GlobeControls>;
     incidents: Incident[];
     selected?: Incident;
     target?: Incident;
     view: { incidentId: string | null };
+    intro: boolean;
     onSelect: (id: string) => void;
     onReady: () => void;
     onFailure: () => void;
@@ -117,7 +119,7 @@ export function PhotorealisticGlobe({ controls, incidents, selected, target, vie
                 if (cancelled) return;
                 const library = maps3d as unknown as GlobeLibrary;
                 libraries = [library, marker as google.maps.MarkerLibrary];
-                map = new library.Map3DElement({ ...globalCamera, mode: library.MapMode.HYBRID, defaultUIHidden: true });
+                map = new library.Map3DElement({ ...globalCamera, mode: library.MapMode.HYBRID, defaultUIHidden: true, gestureHandling: "GREEDY" });
                 map.className = "block h-full w-full";
                 map.setAttribute("aria-label", "Interactive 3D globe");
                 map.addEventListener("gmp-steadychange", markReady);
@@ -162,12 +164,38 @@ export function PhotorealisticGlobe({ controls, incidents, selected, target, vie
         clearTimeout(orbitTimer.current);
         scene.map.stopCameraAnimation();
         onOrbitChange(false);
+        if (intro) {
+            if (view.incidentId && view !== initialView.current) return;
+            const orbit = () => scene.map.flyCameraAround({
+                camera: { ...globalCamera, tilt: 9 }, durationMillis: introOrbitDuration, repeatCount: Infinity,
+            });
+            if (reducedMotion()) Object.assign(scene.map, globalCamera);
+            else if (view === initialView.current) orbit();
+            else {
+                scene.map.flyCameraTo({ endCamera: globalCamera, durationMillis: 2000 });
+                orbitTimer.current = setTimeout(orbit, 2050);
+            }
+            return;
+        }
         if (view.incidentId && (lat === undefined || lng === undefined)) return;
         if (!view.incidentId && view === initialView.current) return;
         const camera = lat !== undefined && lng !== undefined ? siteCamera(lat, lng) : globalCamera;
         if (reducedMotion()) Object.assign(scene.map, camera);
         else scene.map.flyCameraTo({ endCamera: camera, durationMillis: view.incidentId ? 2400 : 2000 });
-    }, [scene, view, lat, lng, onOrbitChange]);
+    }, [scene, view, intro, lat, lng, onOrbitChange]);
+
+    useEffect(() => {
+        if (!scene) return;
+        const { map } = scene;
+        function takeControl() {
+            clearTimeout(orbitTimer.current);
+            map.stopCameraAnimation();
+            onOrbitChange(false);
+        }
+        const events = ["pointerdown", "wheel", "keydown"];
+        for (const event of events) map.addEventListener(event, takeControl, { capture: true, passive: true });
+        return () => { for (const event of events) map.removeEventListener(event, takeControl, true); };
+    }, [scene, onOrbitChange]);
 
     const ring = selected?.priority === "CRITICAL";
     const ringLat = selected?.location.lat;

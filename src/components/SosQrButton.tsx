@@ -1,9 +1,10 @@
 "use client";
 
 import { QrCode, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-export function SosQrButton() {
+export function SosQrButton({ label = "Live SOS QR", className = "ui-button whitespace-nowrap lg:px-2.5" }: { label?: string; className?: string }) {
+    const titleId = useId();
     const dialog = useRef<HTMLDialogElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const input = useRef<HTMLInputElement>(null);
@@ -28,10 +29,10 @@ export function SosQrButton() {
 
     return (
         <>
-            <button type="button" className="ui-button whitespace-nowrap lg:px-2.5" onClick={() => void open()}><QrCode className="size-4" /> Live SOS QR</button>
-            <dialog ref={dialog} className="media-dialog panel fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm p-5" aria-labelledby="sos-qr-title">
+            <button type="button" className={className} onClick={() => void open()}><QrCode className="size-4" /> {label}</button>
+            <dialog ref={dialog} className="media-dialog panel fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm p-5 text-slate-900" aria-labelledby={titleId}>
                 <div className="flex items-center justify-between gap-2">
-                    <h2 id="sos-qr-title" className="text-lg font-bold">Live SOS intake</h2>
+                    <h2 id={titleId} className="text-lg font-bold">Live SOS intake</h2>
                     <button type="button" aria-label="Close SOS QR" className="ui-button" onClick={() => dialog.current?.close()}><X className="size-4" /></button>
                 </div>
                 <p className="mt-2 text-sm text-slate-600">Scan to send a report from your phone. No operator login is needed.</p>

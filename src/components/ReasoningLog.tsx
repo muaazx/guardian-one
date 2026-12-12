@@ -1,15 +1,14 @@
 "use client";
 
-import { Activity, CheckCircle2, CircleHelp, Clock3, Sparkles } from "lucide-react";
+import { Activity, CheckCircle2, CircleHelp, Clock3, PanelRightClose, Sparkles } from "lucide-react";
 import { IncidentConditions } from "./IncidentConditions";
 import { VoiceReplyCard } from "./VoiceReplyCard";
-import { CommanderControls } from "./CommanderControls";
 import { useSimulationStore } from "@/lib/store";
 import { humanize, incidentActivity, isActiveAlert, isCommandRecord, nextStep, quickEstimate, waitingApproval } from "@/lib/humanize";
 import { incidentTitle, signalSummary, timeLabel, verificationLabel } from "@/lib/incident-display";
 import { cn } from "@/lib/utils";
 
-export function ReasoningLog() {
+export function ReasoningLog({ onCollapse }: { onCollapse: () => void }) {
     const incidents = useSimulationStore(state => state.incidents);
     const spotlight = useSimulationStore(state => state.spotlightId);
     const focused = useSimulationStore(state => state.focusedIncidentId);
@@ -36,10 +35,12 @@ export function ReasoningLog() {
 
     return (
         <>
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-outline bg-white/70 px-4 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-outline bg-white/70 px-3 py-2.5">
                 <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight"><Sparkles className="size-[18px] text-brand" /> AI Assistant</h2>
-                {incident && (reviewing ? <span className="pill bg-blue-50 text-blue-800">Reviewing</span> :
+                <div className="flex items-center gap-1.5">{incident && (reviewing ? <span className="pill bg-blue-50 text-blue-800">Reviewing</span> :
                     <span title={verification.description} className={cn("pill", verification.tone)}>{incident.verification_status === "VERIFIED" && <CheckCircle2 className="size-3.5" />}{verification.label}</span>)}
+                    <button type="button" onClick={onCollapse} className="ui-button min-h-7 px-2 py-1" aria-label="Collapse AI Assistant"><PanelRightClose className="size-4" /></button>
+                </div>
             </div>
             <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1.4fr)_minmax(0,0.8fr)] gap-3 overflow-hidden px-4 py-3">
                 <section aria-labelledby="ai-why" className="flex min-h-0 flex-col gap-2">
@@ -84,7 +85,6 @@ export function ReasoningLog() {
                     </div>
                 </section>
             </div>
-            <div className="shrink-0 border-t border-outline bg-white/70 px-4 py-2.5"><CommanderControls /></div>
         </>
     );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FileText, Play, Square, Timer } from "lucide-react";
+import { FileText, Globe2, Play, Square, Timer } from "lucide-react";
 import { useRef, useState } from "react";
 import { SosQrButton } from "./SosQrButton";
 import { BrandMark } from "./BrandMark";
@@ -14,7 +14,9 @@ import { requestOperation } from "@/lib/coordinate-request";
 import { cn } from "@/lib/utils";
 import type { Incident, MissionReport } from "@/lib/types";
 
-export function WorkspaceHeader({ current }: { current: "command" | "responder" }) {
+export function WorkspaceHeader({ current, visible = true, onIntro }: {
+    current: "command" | "responder"; visible?: boolean; onIntro?: () => void;
+}) {
     const time = useSimulationStore(state => state.time);
     const playing = useSimulationStore(state => state.isPlaying);
     const complete = useSimulationStore(state => state.isMissionComplete);
@@ -27,13 +29,11 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
 
     function toggleSimulation() {
         const state = useSimulationStore.getState();
-        if (state.isPlaying) {
-            for (const incident of state.incidents) {
-                if (!isCommandRecord(incident) && incident.status === "ANALYZING") state.updateIncident(incident.id, { status: "PENDING" });
-            }
+        if (state.isPlaying) state.pauseSimulation();
+        else {
+            state.setReport(null);
+            state.setIsPlaying(true);
         }
-        if (!state.isPlaying) state.setReport(null);
-        state.setIsPlaying(!state.isPlaying);
     }
 
     async function reset() {
@@ -81,9 +81,9 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
 
     return (
         <>
-            <header className={cn("relative z-30 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline bg-white px-4 py-2.5 sm:px-5", current === "command" && "lg:h-16 lg:flex-nowrap lg:gap-x-2 lg:px-3 lg:py-0 xl:px-5")}>
+            <header hidden={!visible} className={cn("relative z-30 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-outline px-4 py-2.5 sm:px-5", current === "command" && "hud-glass pointer-events-auto mx-2 mt-2 rounded-2xl border px-2.5 py-2 sm:mx-4 sm:mt-3 lg:min-h-14 lg:flex-nowrap lg:gap-x-2 lg:py-0", current === "responder" && "bg-white", !visible && "hidden")}>
                 <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-lg font-heading text-base font-extrabold tracking-tight">
-                    <BrandMark /> Guardian One
+                    <BrandMark /> <span className={current === "command" ? "sr-only sm:not-sr-only" : ""}>Guardian One</span>
                 </Link>
                 <nav aria-label="Workspace" className="order-last flex w-full items-center gap-0.5 rounded-full bg-slate-100 p-1 sm:order-none sm:w-auto">
                     {([["command", "/", "Command Center"], ["responder", "/responder", "Field Responders"]] as const).map(([view, href, label]) => (
@@ -104,6 +104,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
                                 <FileText className="size-3.5" /> {generating ? "Preparing Report…" : "View Report"}
                             </button>
                             <SosQrButton />
+                            <button type="button" className="ui-button px-2.5" onClick={onIntro}><Globe2 className="size-4" /> <span className="hidden md:inline">Orbital Intro</span><span className="sr-only md:hidden">Orbital Intro</span></button>
                         </>
                     )}
                     <span className={cn("pill tabular-nums", playing ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600")} aria-label={`Simulation time ${minutes}:${seconds}`}>
@@ -113,7 +114,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
                     <OperatorControls onReset={reset} resetting={resetting} />
                 </div>
             </header>
-            {notification && (
+            {visible && notification && (
                 <div role="status" className={cn("panel fixed right-4 bottom-4 z-40 max-w-[calc(100%-2rem)] px-4 py-3 text-sm font-semibold", current === "command" && "lg:bottom-20", {
                     "text-red-700": notification.type === "error",
                     "text-teal-800": notification.type !== "error",

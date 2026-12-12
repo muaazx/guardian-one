@@ -1,7 +1,8 @@
 "use client";
 
 import { APILoadingStatus, APIProvider, AdvancedMarker, InfoWindow, Map, useApiLoadingStatus, useMap, type MapEvent } from "@vis.gl/react-google-maps";
-import { Activity, ArrowUpRight, AudioLines, CheckCircle2, FileText, Globe2, MapPin, RotateCw, ShieldAlert, Square, Video } from "lucide-react";
+import { ArrowUpRight, AudioLines, CheckCircle2, FileText, Globe2, MapPin, RotateCw, ShieldAlert, Square, Video } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Component, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { dispatchedTeams, hasMapLocation, incidentMapsUrl, incidentTitle, priorityLabels, teamLabel, verificationLabel } from "@/lib/incident-display";
 import { humanize, isActiveAlert, waitingApproval } from "@/lib/humanize";
@@ -145,13 +146,13 @@ function InteractiveMap({ incidents, selected, target, onSelect, onReady, onFail
     }
 
     return (
-        <div className="h-full w-full min-h-[420px] bg-white lg:min-h-0">
+        <div className="h-full w-full bg-white">
             {status === APILoadingStatus.LOADED && (
                 <Map defaultCenter={scenarioCenter} defaultZoom={11} defaultTilt={0} mapId={process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID}
-                    colorScheme="LIGHT" backgroundColor="#ffffff" renderingType="VECTOR" gestureHandling="cooperative"
+                    colorScheme="LIGHT" backgroundColor="#ffffff" renderingType="VECTOR" gestureHandling="greedy"
                     disableDefaultUI zoomControl onClick={() => onSelect(null)}
                     onTilesLoaded={event => { tilesLoaded.current = true; checkReadiness(event); }}
-                    onMapCapabilitiesChanged={checkReadiness} className="h-full w-full min-h-[420px] lg:min-h-0">
+                    onMapCapabilitiesChanged={checkReadiness} className="h-full w-full">
                     <CameraFocus target={target} />
                     {incidents.map(incident => {
                         const Icon = incident.type === "AUDIO" ? AudioLines : incident.type === "VIDEO" ? Video : incident.requires_human_auth ? ShieldAlert : FileText;
@@ -194,7 +195,12 @@ function retryUnloadedSdk() {
     Reflect.deleteProperty(maps, "importLibrary");
 }
 
-export function TacticalMap() {
+export function TacticalMap({ intro, hud, dock, onMapSelect }: {
+    intro: boolean;
+    hud: boolean;
+    dock: HTMLElement | null;
+    onMapSelect: () => void;
+}) {
     const incidents = useSimulationStore(state => state.incidents).filter(isActiveAlert);
     const focused = useSimulationStore(state => state.focusedIncidentId);
     const mapView = useSimulationStore(state => state.mapView);
@@ -213,6 +219,10 @@ export function TacticalMap() {
     const panel = useRef<HTMLDivElement>(null);
     const mapFrame = useRef<HTMLDivElement>(null);
     const globe = useRef<GlobeControls>(null);
+    const select = useCallback((id: string | null) => {
+        if (id) onMapSelect();
+        focus(id);
+    }, [focus, onMapSelect]);
     const current = useRef({ attempt: 0, mode: "3d" as MapMode, failed: false });
 
     const failAll = useCallback(() => {
@@ -289,22 +299,20 @@ export function TacticalMap() {
     const selected = incidents.find(incident => incident.id === focused) ?? incidents.at(-1);
     const mapsUrl = selectedPin && incidentMapsUrl(selectedPin);
     const pending = selected?.auth_status === "PENDING" ? selected : incidents.find(incident => incident.auth_status === "PENDING");
-    const activeAlerts = incidents.length;
     const globeReady = phase === "ready" && mode === "3d";
-    const orbitSite = selectedPin ?? target;
+    const orbitSite = selectedPin;
 
     return (
-        <div className="relative isolate flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-white">
-            <div ref={panel} className="relative w-full min-h-[420px] flex-1 bg-white lg:min-h-0">
+        <div ref={panel} className="absolute inset-0 isolate overflow-hidden bg-[#101e2b]">
                 {apiKey && watchingFailures && phase !== "failed" && (
                     <div ref={mapFrame} inert={phase !== "ready"} aria-hidden={phase !== "ready"} className={cn("absolute inset-0 isolate", phase !== "ready" && "pointer-events-none")}>
                         <APIProvider key={attempt} apiKey={apiKey} version="beta" language="en" onError={providerFailed}>
                             <MapBoundary key={mode} onFailure={failMode}>
                                 {mode === "3d" ? (
                                     <PhotorealisticGlobe controls={globe} incidents={located} selected={selectedPin} target={target} view={mapView}
-                                        onSelect={focus} onReady={ready} onFailure={failMode} onOrbitChange={setOrbiting} />
+                                        intro={intro} onSelect={select} onReady={ready} onFailure={failMode} onOrbitChange={setOrbiting} />
                                 ) : (
-                                    <InteractiveMap incidents={located} selected={selectedPin} target={target} onSelect={focus} onReady={ready}
+                                    <InteractiveMap incidents={located} selected={selectedPin} target={target} onSelect={select} onReady={ready}
                                         onFailure={failMode} onAuthorizationFailure={failAuthorization} />
                                 )}
                             </MapBoundary>
@@ -312,32 +320,30 @@ export function TacticalMap() {
                     </div>
                 )}
                 {phase !== "ready" && (
-                    <div className="absolute inset-0 z-1 bg-white">
-                        <TacticalSectorBoard incidents={incidents} selected={selected} onSelect={focus} onRetry={retry} loading={phase === "loading"}
-                            configured={!!apiKey} freshTab={authorizationFailed && hasActiveExercise} />
+                    <div className="absolute inset-0 z-1">
+                        <TacticalSectorBoard incidents={incidents} selected={selected} onSelect={select} onRetry={retry} loading={phase === "loading"}
+                            configured={!!apiKey} freshTab={authorizationFailed && hasActiveExercise} hud={hud} />
                     </div>
                 )}
-                <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
-                    <span className="flex min-h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-900 shadow-sm">
-                        <Activity aria-hidden="true" className="size-3.5 text-teal-700" /> <span className="tabular-nums">{activeAlerts} {activeAlerts === 1 ? "Active Alert" : "Active Alerts"}</span>
-                    </span>
+            {dock && createPortal(
+                <>
                     {apiKey && phase !== "failed" && (
-                        <div role="group" aria-label="Map view" className="pointer-events-auto flex rounded-full border border-slate-200 bg-white p-0.5 text-xs font-semibold shadow-sm">
+                        <div role="group" aria-label="Map view" className="flex items-center gap-0.5 rounded-xl border border-outline bg-white/80 p-0.5">
                             {([["3d", "3D Globe", globeUnavailable], ["2d", "2D Map", !mapId]] as const).map(([value, label, disabled]) => (
                                 <button key={value} type="button" aria-pressed={mode === value} disabled={disabled}
                                     title={disabled ? `${label} is unavailable here` : undefined} onClick={() => switchMode(value)}
-                                    className={cn("min-h-7 rounded-full px-2.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50",
-                                        mode === value && "bg-teal-50 font-bold text-teal-900 hover:bg-teal-50")}>{label}</button>
+                                    className={cn("min-h-8 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50",
+                                        mode === value && "bg-teal-100 text-teal-950 hover:bg-teal-100")}>{label}</button>
                             ))}
                         </div>
                     )}
                     {globeReady && (
                         <>
-                            <button type="button" className="ui-button pointer-events-auto min-h-8 px-2.5 py-1 text-xs shadow-sm" onClick={showGlobal}>
+                            <button type="button" className="ui-button hud-item" onClick={showGlobal}>
                                 <Globe2 className="size-3.5" aria-hidden="true" /> Global View
                             </button>
                             {orbitSite && (
-                                <button type="button" className="ui-button pointer-events-auto min-h-8 px-2.5 py-1 text-xs shadow-sm"
+                                <button type="button" className="ui-button hud-item"
                                     onClick={() => orbiting ? globe.current?.stop() : globe.current?.orbit(orbitSite.location)}>
                                     {orbiting ? <Square className="size-3.5" aria-hidden="true" /> : <RotateCw className="size-3.5" aria-hidden="true" />}
                                     {orbiting ? "Stop Orbit" : "Orbit Site"}
@@ -345,19 +351,19 @@ export function TacticalMap() {
                             )}
                         </>
                     )}
+                    {phase === "ready" && mapsUrl && <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ui-button hud-item"
+                        aria-label="Open in Google Maps" title="Open in Google Maps"><ArrowUpRight className="size-3.5 shrink-0" /><span className="sr-only">Open in Google Maps</span></a>}
+                </>, dock)}
+            {hud && pending && (
+                <div className="pointer-events-none absolute inset-x-2 bottom-[var(--hud-bottom)] z-10 mx-auto max-w-md lg:inset-x-[24%]">
+                    <ApprovalBanner incident={pending} />
                 </div>
-                {globeReady && selectedPin?.priority === "CRITICAL" && (
-                    <span className="pointer-events-none absolute bottom-10 left-3 z-10 rounded-full border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-900">
-                        Illustrative 450 m ring
-                    </span>
-                )}
-                {phase === "ready" && mapsUrl && (
-                    <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ui-button absolute right-3 bottom-10 z-10 min-h-8 px-2.5 py-1 text-xs text-blue-700 shadow-sm">
-                        <ArrowUpRight className="size-3.5 shrink-0" /> Open in Google Maps
-                    </a>
-                )}
-            </div>
-            {pending && <div className="relative shrink-0 border-t border-outline bg-white px-3 py-2 sm:px-4"><ApprovalBanner incident={pending} /></div>}
+            )}
+            {hud && !pending && globeReady && selectedPin?.priority === "CRITICAL" && (
+                <span className="pointer-events-none absolute bottom-[var(--hud-bottom)] left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-900">
+                    Illustrative 450 m ring
+                </span>
+            )}
         </div>
     );
 }

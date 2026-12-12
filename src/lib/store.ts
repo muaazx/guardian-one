@@ -1,4 +1,4 @@
-import { humanize } from "./humanize";
+import { humanize, isCommandRecord } from "./humanize";
 import type { CommandActivity, VoiceReply } from "./voice-command";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
@@ -17,6 +17,7 @@ interface SimulationState {
     setTime: (time: number) => void;
     incrementTime: () => void;
     setIsPlaying: (isPlaying: boolean) => void;
+    pauseSimulation: () => void;
     addIncident: (incident: Incident) => void;
     updateIncident: (id: string, updates: Partial<Incident>) => void;
     addLog: (log: string) => void;
@@ -27,6 +28,8 @@ interface SimulationState {
     setFocusedIncidentId: (id: string | null) => void;
     mapView: { incidentId: string | null };
     showGlobalMap: () => void;
+    incomingAlert: { id: string; source: "simulation" | "sos" } | null;
+    receiveSOS: (id: string) => void;
     notification: { message: string, type: "error" | "success" | "info" } | null;
     showNotification: (message: string, type?: "error" | "success" | "info") => void;
     report: MissionReport | null;
@@ -80,6 +83,7 @@ const initialState = {
     isMockMode: false,
     focusedIncidentId: null,
     mapView: { incidentId: null as string | null },
+    incomingAlert: null as SimulationState["incomingAlert"],
     notification: null,
     report: null,
     isMissionComplete: false,
@@ -134,6 +138,15 @@ export const useSimulationStore = create<SimulationState>()(
                     : { isPlaying };
             }),
 
+            pauseSimulation: () => {
+                const state = get();
+                if (!state.isPlaying) return;
+                for (const incident of state.incidents) {
+                    if (!isCommandRecord(incident) && incident.status === "ANALYZING") state.updateIncident(incident.id, { status: "PENDING" });
+                }
+                state.setIsPlaying(false);
+            },
+
             addIncident: (incident) => {
                 if (get().incidents.some(existing => existing.id === incident.id)) return;
                 const record = sharedDemoEnabled ? { ...incident, storage_id: crypto.randomUUID() } : incident;
@@ -181,6 +194,7 @@ export const useSimulationStore = create<SimulationState>()(
                 mapView: focusedIncidentId ? { incidentId: focusedIncidentId } : state.mapView,
             })),
             showGlobalMap: () => set({ mapView: { incidentId: null } }),
+            receiveSOS: id => set({ focusedIncidentId: id, mapView: { incidentId: id }, incomingAlert: { id, source: "sos" } }),
 
             showNotification: (message, type = "info") => {
                 set({ notification: { message, type } });
@@ -214,7 +228,7 @@ export const useSimulationStore = create<SimulationState>()(
 
             spotlightId: null,
             setSpotlightId: (spotlightId) => set(spotlightId
-                ? { spotlightId, focusedIncidentId: spotlightId, mapView: { incidentId: spotlightId } }
+                ? { spotlightId, focusedIncidentId: spotlightId, mapView: { incidentId: spotlightId }, incomingAlert: { id: spotlightId, source: "simulation" } }
                 : { spotlightId }),
             processingBatch: [],
             setProcessingBatch: (processingBatch) => set({ processingBatch }),

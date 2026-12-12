@@ -1,6 +1,6 @@
 "use client";
 
-import { Keyboard, Mic } from "lucide-react";
+import { Keyboard, Mic, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useAudioCapture } from "@/hooks/useAudioCapture";
 import { demoRefreshEvent, settleDemoWrites } from "@/lib/demo-sync";
@@ -20,7 +20,9 @@ export function CommanderControls() {
     const [text, setText] = useState("");
     const [error, setError] = useState("");
     const busy = useSimulationStore(state => state.isVoiceProcessing);
-    const unclear = useSimulationStore(state => state.voiceReply?.intent === "GREETING_OR_UNCLEAR");
+    const reply = useSimulationStore(state => state.voiceReply);
+    const [dismissed, setDismissed] = useState<VoiceReply | null>(null);
+    const unclear = reply?.intent === "GREETING_OR_UNCLEAR" && reply !== dismissed;
     const input = useRef<HTMLInputElement>(null);
     const attempt = useRef(0);
 
@@ -71,9 +73,9 @@ export function CommanderControls() {
     }
 
     return (
-        <div className="space-y-2">
-            <div className="flex gap-2">
-                <button type="button" className="ui-button ui-primary min-h-10 flex-1 touch-none" disabled={busy}
+        <div>
+            <div className="flex gap-1.5">
+                <button type="button" className="ui-button ui-primary hud-item touch-none" disabled={busy}
                     onPointerDown={event => {
                         if (event.button !== 0) return;
                         event.currentTarget.setPointerCapture(event.pointerId);
@@ -85,10 +87,17 @@ export function CommanderControls() {
                     onBlur={stop} aria-pressed={recording}>
                     <Mic className="size-4" /> {recording ? "Recording…" : busy ? "Checking your command…" : "Hold to Speak Command"}
                 </button>
-                <button type="button" className="ui-button" aria-label="Type a command" aria-expanded={manual} title="Type a command" onClick={() => setManual(!manual)}>
+                <button type="button" className="ui-button hud-item" aria-label="Type a command" aria-expanded={manual} title="Type a command" onClick={() => setManual(!manual)}>
                     <Keyboard className="size-4" /> Type
                 </button>
             </div>
+            {(manual || unclear || error) && <section aria-label="Command box"
+                className="hud-glass absolute inset-x-0 bottom-full z-20 mx-auto mb-2 max-w-sm space-y-2 rounded-xl border p-3">
+                <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-bold">Send a command</h2>
+                    <button type="button" className="ui-button min-h-7 px-2 py-1" aria-label="Close command box"
+                        onClick={() => { setManual(false); setDismissed(reply); setError(""); }}><X className="size-3.5" /></button>
+                </div>
             {(manual || unclear) && (
                 <div className="flex flex-wrap gap-1" aria-label="Suggested commands">
                     {["Status summary", "Focus top urgent alert", "Approve dispatch"].map(suggestion => (
@@ -112,6 +121,7 @@ export function CommanderControls() {
                 </form>
             )}
             {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+            </section>}
         </div>
     );
 }
