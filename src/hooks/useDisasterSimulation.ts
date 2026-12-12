@@ -3,6 +3,7 @@ import { useSimulationStore } from "@/lib/store";
 import simulationData from "@/seed/seed_data.json";
 import { type Incident } from "@/lib/types";
 import { fallbackAssessment } from "@/lib/incident-fallback";
+import { isCommandRecord } from "@/lib/humanize";
 import { settleDemoWrites } from "@/lib/demo-sync";
 
 // Worker Pool Configuration
@@ -190,7 +191,7 @@ export function useDisasterSimulation() {
             // Get the latest state to find pending incidents (exclude already processing)
             const currentIncidents = useSimulationStore.getState().incidents;
             const pendingIncidents = currentIncidents.filter(
-                i => i.status === "PENDING" && !processingIdsRef.current.has(i.id)
+                i => !isCommandRecord(i) && i.status === "PENDING" && !processingIdsRef.current.has(i.id)
             );
 
             if (pendingIncidents.length === 0) return;
@@ -581,7 +582,7 @@ export function useDisasterSimulation() {
         // Add a buffer to allow for processing/reasoning visualization
         const END_BUFFER = 8;
 
-        const allIncidents = useSimulationStore.getState().incidents;
+        const allIncidents = useSimulationStore.getState().incidents.filter(incident => !isCommandRecord(incident));
 
         // Check if any Protocol Zero incidents are still pending - don't stop until they're resolved
         const pendingAuthIncidents = allIncidents.filter(

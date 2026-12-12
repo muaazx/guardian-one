@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowUpRight, Crosshair, LocateFixed, MapPin, RefreshCw } from "lucide-react";
+import { approximateLocation } from "@/lib/humanize";
 import { incidentMapsUrl, incidentTitle, hasMapLocation, priorityLabels, verificationLabel } from "@/lib/incident-display";
 import { cn } from "@/lib/utils";
 import type { Incident, Priority } from "@/lib/types";
@@ -61,7 +62,7 @@ export function TacticalSectorBoard({ incidents, selected, onSelect, onRetry, lo
                     <div className="min-w-0 flex-1">
                         <h2 id="sector-board-title" className="flex items-center gap-2 text-base font-extrabold"><Crosshair className="size-[18px] text-brand" /> Tactical Sector Board</h2>
                         <p role="status" className="mt-1 text-xs text-slate-600">
-                            {loading ? "Connecting to Google Maps…" : configured ? "Showing incident positions while the interactive map is unavailable." : "Showing incident positions. Interactive Maps is not configured."}
+                            {loading ? "Connecting to Google Maps…" : configured ? "Showing incident positions while the interactive map is unavailable." : "Showing incident positions on the sector board."}
                         </p>
                     </div>
                     {configured && !loading && <button type="button" className="ui-button min-h-8 shrink-0 px-2.5 py-1 text-xs" onClick={onRetry} title={freshTab ? "Open a fresh map session in a new tab" : undefined}><RefreshCw className="size-3.5" /> Retry Embedded Map</button>}
@@ -93,12 +94,12 @@ export function TacticalSectorBoard({ incidents, selected, onSelect, onRetry, lo
                             <div className="min-w-0">
                                 <p className="flex items-center gap-1.5 text-sm font-bold"><LocateFixed className="size-4 shrink-0 text-brand" /> {incidentTitle(selected.id, selected.category)}</p>
                                 <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                                    {selected.manual_trace_required || !hasMapLocation(selected) ? "Location needs a check" : `${selected.location.lat.toFixed(5)}, ${selected.location.lng.toFixed(5)}`}
+                                    {selected.manual_trace_required || !hasMapLocation(selected) ? approximateLocation : `${selected.location.lat.toFixed(5)}, ${selected.location.lng.toFixed(5)}`}
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
                                 {selectedPriority && <span className={cn("pill", selectedPriority.tone)}>{selectedPriority.label}</span>}
-                                <span className={cn("pill", verification.tone)}>{verification.label}</span>
+                                <span title={verification.description} className={cn("pill", verification.tone)}>{verification.label}</span>
                                 {mapsUrl && <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ui-button min-h-8 px-2 py-1 text-xs text-blue-700"><ArrowUpRight className="size-3.5" /> Open in Google Maps</a>}
                             </div>
                         </div>

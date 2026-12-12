@@ -4,6 +4,7 @@ import { Download, Plane, Truck, Waves, X } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { dispatchedTeams, incidentTitle, priorityLabels, verificationLabel, words } from "@/lib/incident-display";
+import { humanize, isCommandRecord, waitingApproval } from "@/lib/humanize";
 import { useSimulationStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { MissionReport, Priority } from "@/lib/types";
@@ -13,12 +14,13 @@ const subscribe = () => () => {};
 
 function statusLabel(row: MissionReport["incidents_log"][number], teams: string[]) {
     if (row.auth_status === "DENIED") return "Dispatch declined";
-    if (row.auth_status === "PENDING") return "Awaiting approval";
+    if (row.auth_status === "PENDING") return waitingApproval;
+    if (row.status === "RESOLVED") return "Closed";
     if (teams.length) return "Dispatched";
     if (row.status === "TRIAGED") return "Reviewed";
     if (row.status === "ANALYZING") return "Reviewing";
     if (row.status === "PENDING") return "In queue";
-    return words(row.status);
+    return humanize(row.status, "Review needed");
 }
 
 export function MissionReportModal() {
@@ -37,7 +39,7 @@ export function MissionReportModal() {
 
     if (!mounted) return null;
 
-    const rows = report?.incidents_log.map(row => ({
+    const rows = report?.incidents_log.filter(row => !isCommandRecord(row)).map(row => ({
         ...row,
         dispatched: row.auth_status === "DENIED" || row.auth_status === "PENDING" ? [] : dispatchedTeams(row.assets),
     })) ?? [];
@@ -61,7 +63,7 @@ export function MissionReportModal() {
                                 <span className="pill bg-slate-100 text-slate-700">{report.classification === "OFFICIAL" ? "Official Record" : words(report.classification)}</span>
                             </div>
                             <p className="mt-2 text-xs text-slate-600">Generated {generated}</p>
-                            <p className="mt-1 text-xs text-slate-600 tabular-nums">{report.report_id}</p>
+                            <p className="mt-1 text-xs text-slate-600 tabular-nums">Report reference {report.report_id}</p>
                         </div>
                         <div className="no-print flex gap-2">
                             <button type="button" className="ui-button ui-primary" onClick={() => window.print()}><Download className="size-4" /> Download / Print PDF</button>
@@ -70,8 +72,8 @@ export function MissionReportModal() {
                     </header>
                     <dl className="print-keep grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                         {[
-                            { value: report.operational_metrics.validated_incidents, label: "Alerts Handled", tone: "bg-slate-50 text-slate-900" },
-                            { value: report.operational_metrics.critical_alerts, label: "Urgent Alerts", tone: "bg-red-50 text-red-800" },
+                            { value: rows.length, label: "Emergency Reports", tone: "bg-slate-50 text-slate-900" },
+                            { value: rows.filter(row => row.priority === "CRITICAL").length, label: "Urgent Alerts", tone: "bg-red-50 text-red-800" },
                             { value: assetNames.size, label: "Teams Dispatched", tone: "bg-teal-50 text-teal-900" },
                             { value: rows.filter(row => row.verification === "VERIFIED").length, label: "Verified Reports", tone: "bg-blue-50 text-blue-900" },
                         ].map(card => <div key={card.label} className={cn("flex flex-col rounded-xl border border-outline p-3", card.tone)}>
@@ -80,7 +82,7 @@ export function MissionReportModal() {
                     </dl>
                     <section className="space-y-2 rounded-xl border border-outline bg-slate-50 p-4" aria-labelledby="report-summary">
                         <h3 id="report-summary" className="text-base font-extrabold">Executive Summary</h3>
-                        <p className="text-sm leading-relaxed whitespace-pre-line text-slate-700">{report.executive_summary}</p>
+                        <p className="text-sm leading-relaxed whitespace-pre-line text-slate-700">{humanize(report.executive_summary, "This report summarizes the emergency reports reviewed by Guardian One.")}</p>
                     </section>
                     <section className="print-keep space-y-2.5" aria-labelledby="report-teams">
                         <h3 id="report-teams" className="text-base font-extrabold">Dispatched Teams</h3>
@@ -107,7 +109,7 @@ export function MissionReportModal() {
                                                 {row.cascade_risk_15m && <div className="mt-2 font-normal"><CascadeForecast forecast={row} /></div>}
                                             </th>
                                             <td className="px-3 py-2.5">{priority ? <span className={cn("pill text-[11px]", priority.tone)}>{priority.label}</span> : "—"}</td>
-                                            <td className="px-3 py-2.5"><span className={cn("pill text-[11px]", verification.tone)}>{verification.label}</span></td>
+                                            <td className="px-3 py-2.5"><span title={verification.description} className={cn("pill text-[11px]", verification.tone)}>{verification.label}</span></td>
                                             <td className="px-3 py-2.5">{row.dispatched.join(", ") || "—"}</td>
                                             <td className="px-3 py-2.5 text-slate-700">{statusLabel(row, row.dispatched)}</td>
                                         </tr>;
@@ -118,7 +120,7 @@ export function MissionReportModal() {
                     </section>
                     <section className="space-y-2" aria-labelledby="report-assessment">
                         <h3 id="report-assessment" className="text-base font-extrabold">Situational Assessment</h3>
-                        <p className="text-sm leading-relaxed whitespace-pre-line text-slate-700">{report.situational_assessment}</p>
+                        <p className="text-sm leading-relaxed whitespace-pre-line text-slate-700">{humanize(report.situational_assessment, "See the incident log for current status and assigned teams.")}</p>
                     </section>
                 </article>
             )}

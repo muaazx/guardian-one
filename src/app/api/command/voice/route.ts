@@ -1,6 +1,7 @@
 import { authorizeOperation } from "@/lib/supabase-server";
 import { serverDatabase } from "@/lib/demo-database";
 import { incidentChanges, toIncident, type IncidentRow } from "@/lib/demo-data";
+import { isActiveAlert, unclearCommand } from "@/lib/humanize";
 import { incidentTitle, teamLabels, type Team } from "@/lib/incident-display";
 import { boundedForm, mediaPart, UploadError } from "@/lib/report-upload";
 import { enumField, fieldText, interpretReport, stringField } from "@/lib/structured-gemini";
@@ -33,27 +34,30 @@ export async function POST(request: Request) {
         if (!text && !audio) throw new UploadError("Record a command or enter it as text.");
         const db = serverDatabase();
         if (!db) return Response.json({ error: "Command service is unavailable." }, { status: 503 });
-        const { data, error } = await db.from("incidents").select("*").neq("status", "RESOLVED")
+        const { data, error } = await db.from("incidents").select("*").neq("status", "RESOLVED").neq("input_type", "COMMAND").not("source_ref", "ilike", "CMD-%")
             .order("created_at", { ascending: false }).limit(100).returns<IncidentRow[]>().abortSignal(AbortSignal.timeout(4000));
         if (error) return Response.json({ error: "Could not load active incidents." }, { status: 503 });
-        const incidents = data.map(toIncident);
+        const incidents = data.map(toIncident).filter(isActiveAlert);
         const pending = incidents.filter(incident => incident.auth_status === "PENDING");
         const urgent = incidents.filter(incident => incident.priority === "CRITICAL");
         const dispatches = incidents.filter(incident => incident.auth_status !== "PENDING" && incident.auth_status !== "DENIED" &&
             incident.responder_status !== "RESOLVED" && incident.assigned_assets?.some(unit => !["AWAITING AUTH", "ABORTED", "NO_ACTION", "SYSTEM_UPDATE", "ACKNOWLEDGED_ACTION"].includes(unit)));
 
+        const shortcut = text.trim().toLowerCase().replace(/[.!?]+$/, "");
+        const focusUrgent = !audio && shortcut === "focus top urgent alert";
+        const decisionShortcut = !audio && /^(?:approve|decline) dispatch$/.test(shortcut);
         let heard = text;
         let english = text;
         let language = "";
         let greeting = "";
-        let intent: VoiceIntent = /^\s*(?:status(?: brief| update)?|what(?:'s| is) (?:the )?status)[?.!\s]*$/i.test(text)
+        let intent: VoiceIntent = /^\s*(?:status(?: brief| update| summary)?|what(?:'s| is) (?:the )?status)[?.!\s]*$/i.test(text)
             ? "STATUS_BRIEF" : "GREETING_OR_UNCLEAR";
         let target = "";
         let incidentId = "";
         let team: Team | undefined;
         let audioUnavailable = false;
 
-        if (process.env.GEMINI_API_KEY) {
+        if (process.env.GEMINI_API_KEY && (audio || (!focusUrgent && !decisionShortcut && intent !== "STATUS_BRIEF"))) {
             try {
                 const candidates = incidents.slice(0, 60).map(item => ({
                     id: item.id, place: item.location.address || item.extracted_address, title: label(item), approval: item.auth_status,
@@ -104,12 +108,17 @@ export async function POST(request: Request) {
 
         if (intent === "STATUS_BRIEF") {
             const names = urgent.slice(0, 3).map(label);
-            return reply("Status brief", `${urgent.length} urgent alerts, ${dispatches.length} active dispatches, and ${pending.length} pending Protocol Zero approvals.${names.length ? " Urgent alerts include " + names.join(", ") + "." : ""}`);
+            return reply("Status checked", `${urgent.length} urgent ${urgent.length === 1 ? "alert" : "alerts"}, ${dispatches.length} active ${dispatches.length === 1 ? "dispatch" : "dispatches"}, and ${pending.length} waiting for approval.${names.length ? " Urgent alerts include " + names.join(", ") + "." : ""}`);
+        }
+        if (focusUrgent) {
+            intent = "FOCUS_INCIDENT";
+            const top = urgent[0];
+            return top ? reply("Report selected", `Showing ${label(top)}.`, top) : reply("No urgent alerts", "There are no urgent alerts to show right now.");
         }
         if (intent === "GREETING_OR_UNCLEAR") {
-            return reply("Ready", audioUnavailable
-                ? "Audio transcription is unavailable right now. Try the text command box."
-                : `${greeting || "Guardian One Command is online."} ${urgent.length} urgent alerts active. Try “Status brief,” “Focus Georgetown,” or “Approve dispatch.”`);
+            return reply("Try a command", audioUnavailable
+                ? "I couldn't hear that clearly. Try typing a command."
+                : `${greeting ? greeting + " " : ""}${unclearCommand}`);
         }
 
         const decision = intent === "APPROVE_DISPATCH" || intent === "DECLINE_DISPATCH";
@@ -117,10 +126,10 @@ export async function POST(request: Request) {
         const selected = pool.find(item => item.id === selectedId);
         const incident = pool.find(item => item.id === incidentId) ?? matchTarget(pool, target)
             ?? (!target && !incidentId ? selected ?? (decision && pool.length === 1 ? pool[0] : undefined) : undefined);
-        if (!incident) return reply("Clarification needed", "Name or select the incident before I take action.");
-        if (intent === "FOCUS_INCIDENT") return reply("Incident focused", `Showing ${label(incident)}.`, incident);
+        if (!incident) return reply("One more detail", decision && !pending.length ? "No dispatch requests are waiting for approval." : "Name or select the report before continuing.");
+        if (intent === "FOCUS_INCIDENT") return reply("Report selected", `Showing ${label(incident)}.`, incident);
         if (intent === "DISPATCH_UNIT" && (incident.auth_status === "DENIED" || (incident.requires_human_auth && incident.auth_status !== "APPROVED"))) {
-            return reply("Dispatch held", `${label(incident)} requires a recorded Protocol Zero approval.`, incident);
+            return reply("Dispatch held", `${label(incident)} is waiting for operator approval.`, incident);
         }
 
         const existingTeam = teams.find(value => value === incident.required_asset);

@@ -2,18 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Check, ExternalLink, MapPin, Radio, ShieldCheck } from "lucide-react";
-import { rescueStages, type CitizenStatus, type RescueStage, type TrackingAccess } from "@/lib/sos-tracking";
+import { citizenStageLabel, humanize } from "@/lib/humanize";
+import { rescueStages, type CitizenStatus, type TrackingAccess } from "@/lib/sos-tracking";
 import { cn } from "@/lib/utils";
 
 const steps = ["Received", "Review", "Dispatched", "En route"];
-const messages: Record<RescueStage, string> = {
-    RECEIVED: "Report received",
-    TRIAGED: "Report reviewed",
-    AWAITING_APPROVAL: "Awaiting operator approval",
-    DISPATCHED: "Team dispatched",
-    EN_ROUTE: "Team en route",
-    RESOLVED: "Report closed",
-};
 
 export function LiveRescueTracker({ access, initial, onReset }: { access: TrackingAccess; initial?: CitizenStatus; onReset: () => void }) {
     const [status, setStatus] = useState(initial);
@@ -65,7 +58,7 @@ export function LiveRescueTracker({ access, initial, onReset }: { access: Tracki
             </header>
             <section className="panel space-y-4 p-4 sm:p-5" aria-label="Rescue progress">
                 <div aria-live="polite">
-                    <h2 className="font-bold">{status ? messages[status.stage] : "Loading report status…"}</h2>
+                    <h2 className="font-bold">{status ? citizenStageLabel[status.stage] : "Loading report status…"}</h2>
                     {status?.closedWithoutDispatch && <p className="text-sm text-slate-700">No team was dispatched through Guardian One.</p>}
                     {status?.assignedUnit && <p className="text-sm text-slate-700">{status.assignedUnit}</p>}
                     {status && <p className="mt-1 text-xs text-slate-500">Updated <time dateTime={status.updatedAt}>{new Date(status.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></p>}
@@ -107,7 +100,7 @@ export function LiveRescueTracker({ access, initial, onReset }: { access: Tracki
                         <p className="text-sm text-slate-600">Follow local officials’ directions and confirm the facility is open before traveling.</p>
                         {status.nearestShelter.grounded ? (
                             <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-semibold">{status.nearestShelter.title}</span>
+                                <span className="text-sm font-semibold">{humanize(status.nearestShelter.title, "Nearby facility")}</span>
                                 <a className="ui-button whitespace-nowrap text-blue-800" translate="no" target="_blank" rel="noopener noreferrer"
                                     href={status.nearestShelter.url}>Google Maps <ExternalLink className="size-4" /></a>
                             </div>

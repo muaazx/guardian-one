@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { compass, telemetryProviders, type FieldConditions } from "@/lib/field-data";
 import { hasMapLocation } from "@/lib/incident-display";
 import type { Incident } from "@/lib/types";
+import { humanize } from "@/lib/humanize";
 import { CascadeForecast } from "./CascadeForecast";
 
 const requests = new Map<string, Promise<FieldConditions | null>>();
@@ -52,7 +53,7 @@ export function IncidentConditions({ incident }: { incident: Incident }) {
                     <div className="space-y-1.5">
                         {places.map(place => (
                             <div key={place.uri} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                                <span className="min-w-0 flex-1">{place.title}</span>
+                                <span className="min-w-0 flex-1">{humanize(place.title, "Nearby facility")}</span>
                                 <a href={place.uri} target="_blank" rel="noreferrer" translate="no" className="pill whitespace-nowrap bg-blue-50 text-blue-800">
                                     Google Maps <ExternalLink className="size-3" />
                                 </a>
@@ -65,18 +66,18 @@ export function IncidentConditions({ incident }: { incident: Incident }) {
             {coordinates && (
                 <section aria-label="Field Conditions" className="rounded-lg border border-outline bg-slate-50 p-2.5">
                     <h4 className="mb-1 flex items-center gap-1.5 font-semibold"><CloudSun className="size-4 text-brand" /> Field Conditions</h4>
-                    {!weather && !air && <p className="text-slate-600">{current ? "Live telemetry unavailable" : "Checking live telemetry…"}</p>}
-                    {weather && <p className="text-slate-700">{[weather.condition, weather.temperature == null ? null : `${weather.temperature}°C`,
+                    {!weather && !air && <p className="text-slate-600">{current ? "Live conditions are unavailable for now" : "Checking conditions…"}</p>}
+                    {weather && <p className="text-slate-700">{[humanize(weather.condition), weather.temperature == null ? null : `${weather.temperature}°C`,
                         weather.wind == null ? null : `Wind ${weather.wind} km/h${direction ? " from " + direction : ""}`, weather.gust == null ? null : `Gusts ${weather.gust} km/h`,
                         weather.visibility == null ? null : `Visibility ${weather.visibility} km`].filter(Boolean).join(" · ")}</p>}
-                    {air && <p className="text-slate-700">{[`AQI ${air.aqi}`, air.index, air.category, air.pollutant,
+                    {air && <p className="text-slate-700">{[`${air.scale === "US" ? "US air quality index" : "Air quality index"} ${air.aqi}`, humanize(air.category), air.pollutant,
                         air.concentrations?.pm25 != null ? `PM2.5 ${air.concentrations.pm25} µg/m³` : null].filter(Boolean).join(" · ")}</p>}
-                    {air?.advice && <details><summary className="cursor-pointer text-slate-600">Air-quality health note</summary><p className="mt-1">{air.advice}</p></details>}
+                    {air?.advice && <details><summary className="cursor-pointer text-slate-600">Air-quality health note</summary><p className="mt-1">{humanize(air.advice)}</p></details>}
                     {advisory && <p className="mt-1 flex items-center gap-1 text-amber-900"><Wind className="size-3" /> Air Rescue wind advisory · check flight limits</p>}
                     {providers.length > 0 && <p className="mt-1 flex flex-wrap gap-x-2 text-slate-600">
                         {providers.map(provider => provider === telemetryProviders.openMeteo
-                            ? <a key={provider} className="underline underline-offset-2" href={air?.provider === provider ? "https://open-meteo.com/en/docs/air-quality-api" : "https://open-meteo.com/en/docs"} target="_blank" rel="noreferrer">{provider}{air?.provider === provider ? " · CAMS" : ""}</a>
-                            : <span key={provider}>{provider}</span>)}
+                            ? <a key={provider} className="underline underline-offset-2" href={air?.provider === provider ? "https://open-meteo.com/en/docs/air-quality-api" : "https://open-meteo.com/en/docs"} target="_blank" rel="noreferrer">Open-Meteo data{air?.provider === provider ? " · CAMS" : ""}</a>
+                            : <span key={provider}>Google Maps data</span>)}
                     </p>}
                 </section>
             )}

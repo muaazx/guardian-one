@@ -4,6 +4,7 @@ import { MapPin, Mic, ShieldAlert, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { LiveRescueTracker } from "@/components/LiveRescueTracker";
+import { humanize } from "@/lib/humanize";
 import { useAudioCapture } from "@/hooks/useAudioCapture";
 import { trackingStorageKey, type CitizenStatus, type TrackingAccess } from "@/lib/sos-tracking";
 
@@ -73,7 +74,7 @@ export default function SOSPage() {
                 try { sessionStorage.setItem(trackingStorageKey, JSON.stringify(credentials)); } catch { /* Storage may be disabled. */ }
                 setInitial(data);
                 setAccess(credentials);
-            } else setError(data.error || "Could not submit the report. Try again.");
+            } else setError(humanize(data.error, "Could not submit the report. Try again."));
         } catch { setError("Could not confirm submission. Contact emergency services if you need immediate help."); }
         finally { setBusy(false); }
     }

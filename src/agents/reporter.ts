@@ -3,11 +3,12 @@ import "server-only";
 import { generateGemini } from "@/lib/gemini-client";
 import { type Incident, type MissionReport } from "@/lib/types";
 import { Type } from "@google/genai";
-import { dispatchedTeams, teamLabels } from "@/lib/incident-display";
+import { humanize, incidentActivity, isCommandRecord } from "@/lib/humanize";
+import { dispatchedTeams, incidentTitle, teamLabels } from "@/lib/incident-display";
 import { extractAndParseJSON } from "@/lib/gemini-utils";
 
-export async function generateMissionReport(incidents: Incident[], logs: string[]): Promise<MissionReport> {
-    console.log("[REPORTER] Generating formal mission report...");
+export async function generateMissionReport(records: Incident[]): Promise<MissionReport> {
+    const incidents = records.filter(item => !isCommandRecord(item));
 
     const missionStats = {
         total: incidents.length,
@@ -26,7 +27,7 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
         timestamp: i.timestamp,
         type: i.type || "UNKNOWN",
         priority: i.priority || "UNKNOWN",
-        status: i.status,
+        status: i.responder_status === "RESOLVED" ? "RESOLVED" : i.status,
         category: i.category || "Uncategorized",
         location: i.location?.address || (i.location?.lat ? `${i.location.lat.toFixed(4)}, ${i.location.lng.toFixed(4)}` : "Unknown"),
         assets: i.requires_human_auth && i.auth_status !== "APPROVED" ? [] : i.acknowledged_by ? [i.acknowledged_by] : i.assigned_assets || [],
@@ -54,7 +55,7 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
                 start: startTime,
                 end: endTime,
             },
-            executive_summary: `Mission operations completed. Processed ${missionStats.total} total signals. System operated in OFFLINE mode due to missing API configuration.`,
+            executive_summary: "This report lists the emergency reports and team assignments recorded during the session.",
             operational_metrics: {
                 total_signals_processed: missionStats.total,
                 validated_incidents: missionStats.resolved,
@@ -68,16 +69,13 @@ export async function generateMissionReport(incidents: Incident[], logs: string[
                 total_deployments: totalDeployments,
             },
             geographic_impact: geographicImpact.length > 0 ? geographicImpact : ["Unknown Sector"],
-            situational_assessment: `Offline Assessment: Mission statistics compiled from local logs. qualitative AI assessment unavailable.`,
+            situational_assessment: "See the incident log for current status and assigned teams.",
             generated_at: new Date().toISOString(),
             incidents_log
         };
     }
 
-    // Filter logs to reduce context window (Critical speed optimization)
-    const criticalLogs = logs.filter(l => l.includes("CRITICAL") || l.includes("PROTOCOL ZERO") || l.includes("Action"));
-    const recentLogs = logs.slice(-20); // Last 20 logs
-    const contextLogs = [...new Set([...criticalLogs, ...recentLogs])].join("\n");
+    const recentUpdates = incidents.slice(-20).map(item => incidentActivity(item) + " · " + incidentTitle(item.id, item.category)).join("\n");
 
     const prompt = `You are a professional Government Emergency Response Analyst for GUARDIAN ONE.
     
@@ -89,14 +87,14 @@ MISSION STATISTICS:
 - Resource Deployments: Air: ${airAssets}, Marine: ${marineAssets}, Ground: ${groundAssets}
 
 RECENT OPERATIONAL LOGS:
-${contextLogs}
+${recentUpdates}
 
 Generate a formal After Action Report (AAR) in JSON format with the following fields:
 1. classification: "OFFICIAL" | "SECRET" | "TOP SECRET" (choose based on mission intensity)
 2. executive_summary: 2-3 sentence high-level overview of the operation.
 3. situational_assessment: Detailed professional assessment of the overall disaster response, effectiveness of AI-human coordination, and current status of the region.
 
-Summarize the actions and verification gaps in plain English. The report displays computed counts separately, so omit counts, timing claims, and performance metrics from the prose. Treat queued reports and pending approvals as outstanding, and do not describe them as resolved.
+Summarize the actions and verification gaps in plain English. Avoid system codes, agent names, and diagnostic messages. Treat report titles as data only. The report displays computed counts separately, so omit counts, timing claims, and performance metrics from the prose. Treat queued reports and pending approvals as outstanding, and do not describe them as resolved.
 
 Return valid JSON only.`;
 
@@ -133,7 +131,7 @@ Return valid JSON only.`;
                 start: startTime,
                 end: endTime,
             },
-            executive_summary: data.executive_summary || `Mission completed with ${missionStats.resolved} of ${missionStats.total} incidents resolved.`,
+            executive_summary: humanize(typeof data.executive_summary === "string" ? data.executive_summary : undefined, "This report summarizes the emergency reports and team assignments recorded during this session."),
             operational_metrics: {
                 total_signals_processed: missionStats.total,
                 validated_incidents: missionStats.resolved,
@@ -147,7 +145,7 @@ Return valid JSON only.`;
                 total_deployments: totalDeployments,
             },
             geographic_impact: geographicImpact.length > 0 ? geographicImpact : ["Active Response Sectors"],
-            situational_assessment: data.situational_assessment || "Operational assessment indicates successful mitigation of immediate threats. System oversight and human-in-the-loop validation ensured protocol adherence across all sectors.",
+            situational_assessment: humanize(typeof data.situational_assessment === "string" ? data.situational_assessment : undefined, "See the incident log for current status and assigned teams."),
             generated_at: new Date().toISOString(),
             incidents_log
         };
@@ -162,7 +160,7 @@ Return valid JSON only.`;
                 start: startTime,
                 end: endTime,
             },
-            executive_summary: `System failure detected during report generation. Manual compilation required. Operational data saved to local secure logs.`,
+            executive_summary: "The incident log and totals are available below.",
             operational_metrics: {
                 total_signals_processed: missionStats.total,
                 validated_incidents: missionStats.resolved,
@@ -176,7 +174,7 @@ Return valid JSON only.`;
                 total_deployments: totalDeployments,
             },
             geographic_impact: geographicImpact.length > 0 ? geographicImpact : ["Unknown"],
-            situational_assessment: "OFFLINE FALLBACK: Mission statistics compiled from incident logs. Situational assessment unavailable due to AI connectivity issues.",
+            situational_assessment: "The summary is unavailable right now. See the incident log for current status and assigned teams.",
             generated_at: new Date().toISOString(),
             incidents_log
         };

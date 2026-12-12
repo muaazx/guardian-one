@@ -4,6 +4,7 @@ import { APILoadingStatus, APIProvider, AdvancedMarker, InfoWindow, Map, useApiL
 import { Activity, ArrowUpRight, AudioLines, CheckCircle2, FileText, MapPin, ShieldAlert, Video } from "lucide-react";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { dispatchedTeams, hasMapLocation, incidentMapsUrl, incidentTitle, priorityLabels, teamLabel, verificationLabel } from "@/lib/incident-display";
+import { humanize, isActiveAlert, waitingApproval } from "@/lib/humanize";
 import { useSimulationStore } from "@/lib/store";
 import { requestOperation } from "@/lib/coordinate-request";
 import { settleDemoWrites } from "@/lib/demo-sync";
@@ -70,7 +71,7 @@ function ApprovalBanner({ incident }: { incident: Incident }) {
         <div className="panel pointer-events-auto flex flex-wrap items-center gap-2.5 border-amber-200 bg-amber-50 p-2.5" role="region" aria-label="Protocol Zero approval">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800"><ShieldAlert className="size-5" /></span>
             <div className="min-w-[8rem] flex-1">
-                <h2 className="text-sm font-extrabold">Approval Needed{team ? ` · ${team}` : ""}</h2>
+                <h2 className="text-sm font-extrabold">{waitingApproval}{team ? ` · ${team}` : ""}</h2>
                 {incident.id.startsWith("SOS-") && <span className="text-xs font-semibold text-amber-950">{incident.id}</span>}
                 <p className="mt-0.5 text-xs text-amber-950">{incidentTitle(incident.id, incident.category)}{secondsLeft === 0 ? " · Awaiting operator decision" : secondsLeft !== null && ` · ${secondsLeft}s remaining`}</p>
             </div>
@@ -168,9 +169,9 @@ function InteractiveMap({ incidents, selected, target, onSelect, onReady, onFail
                                 <h3 className="text-sm leading-tight font-extrabold">{incidentTitle(selected.id, selected.category)}</h3>
                                 <div className="flex flex-wrap gap-1.5">
                                     {selected.priority && <span className={cn("pill", priorityLabels[selected.priority].tone)}>{priorityLabels[selected.priority].label}</span>}
-                                    <span className={cn("pill", verificationLabel(selected.verification_status).tone)}>{verificationLabel(selected.verification_status).label}</span>
+                                    <span title={verificationLabel(selected.verification_status).description} className={cn("pill", verificationLabel(selected.verification_status).tone)}>{verificationLabel(selected.verification_status).label}</span>
                                 </div>
-                                <p className="flex items-start gap-1.5 text-xs leading-relaxed text-slate-600"><MapPin className="mt-0.5 size-3 shrink-0 text-brand" />{selected.extracted_address || selected.location.address || `${selected.location.lat.toFixed(4)}, ${selected.location.lng.toFixed(4)}`}</p>
+                                <p className="flex items-start gap-1.5 text-xs leading-relaxed text-slate-600"><MapPin className="mt-0.5 size-3 shrink-0 text-brand" />{humanize(selected.extracted_address || selected.location.address, `${selected.location.lat.toFixed(4)}, ${selected.location.lng.toFixed(4)}`)}</p>
                                 {!!dispatchedTeams(selected.assigned_assets).length && <p className="text-xs font-semibold">Teams: {dispatchedTeams(selected.assigned_assets).join(", ")}</p>}
                             </div>
                         </InfoWindow>
@@ -193,7 +194,7 @@ function retryUnloadedSdk() {
 }
 
 export function TacticalMap() {
-    const incidents = useSimulationStore(state => state.incidents);
+    const incidents = useSimulationStore(state => state.incidents).filter(isActiveAlert);
     const focused = useSimulationStore(state => state.focusedIncidentId);
     const hasActiveExercise = useSimulationStore(state => state.time > 0 || state.isPlaying || state.pendingDispatchCount > 0 || state.isVoiceProcessing);
     const spotlight = useSimulationStore(state => state.spotlightId);
@@ -248,7 +249,7 @@ export function TacticalMap() {
         incidents.find(incident => incident.id === spotlight) ?? incidents.at(-1);
     const mapsUrl = selectedPin && incidentMapsUrl(selectedPin);
     const pending = selected?.auth_status === "PENDING" ? selected : incidents.find(incident => incident.auth_status === "PENDING");
-    const activeAlerts = incidents.filter(incident => incident.status !== "RESOLVED").length;
+    const activeAlerts = incidents.length;
 
     return (
         <div className="relative isolate flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-white">

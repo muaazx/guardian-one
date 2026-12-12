@@ -3,6 +3,7 @@
 import { ArrowUpRight, CheckCircle2, Headset, MapPin, Navigation, Plane, Radio, Truck, Waves } from "lucide-react";
 import { useState } from "react";
 import { IncidentConditions } from "@/components/IncidentConditions";
+import { approximateLocation, humanize, isCommandRecord } from "@/lib/humanize";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { useSimulationStore } from "@/lib/store";
 import { dispatchedTeams, incidentMapsUrl, incidentTitle, priorityLabels, signalSummary, teamLabels, timeLabel, type Team } from "@/lib/incident-display";
@@ -13,17 +14,13 @@ const teamIcons = { AIR: Plane, MARINE: Waves, GROUND: Truck };
 const teams = Object.keys(teamLabels) as Team[];
 const waitingAssets = ["AWAITING AUTH", "ABORTED", "NO_ACTION"];
 
-function isBroadcast(incident: Incident) {
-    return incident.type === "COMMAND" || incident.is_override || incident.category === "COMMAND_OVERRIDE";
-}
-
 function isUndispatchedSOS(incident: Incident) {
     return incident.id.startsWith("SOS-") && incident.status !== "RESOLVED" && !incident.assigned_assets?.length;
 }
 
 function isAssignment(incident: Incident, team: Team) {
     if (incident.status === "PENDING" || incident.status === "ANALYZING") return false;
-    if (isBroadcast(incident)) return true;
+    if (isCommandRecord(incident)) return false;
     if (isUndispatchedSOS(incident)) return false;
     if (incident.requires_human_auth && incident.auth_status !== "APPROVED") return false;
     // An accepted assignment stays with its responder if later analysis recommends a different team.
@@ -76,7 +73,7 @@ function Assignment({ incident, team }: { incident: Incident; team: Team }) {
                 <h3 className="text-base font-extrabold tracking-tight">{title}</h3>
                 <p className="mt-1 text-sm leading-relaxed text-slate-700">{signalSummary(incident)}</p>
             </div>
-            {(incident.extracted_address || incident.location.address) && <p className="flex items-start gap-1.5 text-[13px] text-slate-600"><MapPin className="mt-0.5 size-4 shrink-0 text-brand" />{incident.extracted_address || incident.location.address}</p>}
+            {(incident.extracted_address || incident.location.address) && <p className="flex items-start gap-1.5 text-[13px] text-slate-600"><MapPin className="mt-0.5 size-4 shrink-0 text-brand" />{humanize(incident.extracted_address || incident.location.address, approximateLocation)}</p>}
             <IncidentConditions incident={incident} />
             <div className="flex flex-wrap gap-2 border-t border-outline pt-3">
                 {!accepted && <button type="button" className="ui-button ui-primary" onClick={accept}><Navigation className="size-4" /> Accept &amp; En Route</button>}
@@ -91,7 +88,7 @@ function Assignment({ incident, team }: { incident: Incident; team: Team }) {
 }
 
 export default function ResponderPage() {
-    const incidents = useSimulationStore(state => state.incidents);
+    const incidents = useSimulationStore(state => state.incidents).filter(item => !isCommandRecord(item));
     const [selected, setSelected] = useState<Team>("AIR");
     const assignments = incidents.filter(item => isAssignment(item, selected)).toReversed();
     const active = assignments.filter(incident => incident.responder_status !== "RESOLVED").length;
@@ -123,7 +120,7 @@ export default function ResponderPage() {
                     {incidents.filter(incident => isUndispatchedSOS(incident) &&
                         (incident.required_asset === selected || ((!incident.required_asset || incident.required_asset === "General") && selected === "GROUND"))).map(incident => (
                         <article key={incident.id} className="panel space-y-2 p-4">
-                            <span className="pill bg-amber-50 text-amber-900">{incident.auth_status === "PENDING" ? "Awaiting Protocol Zero" : "Awaiting Command dispatch"}</span>
+                            <span className="pill bg-amber-50 text-amber-900">{incident.auth_status === "PENDING" ? "Waiting for operator approval" : "Waiting for a team assignment"}</span>
                             <h3 className="font-bold">{incidentTitle(incident.id, incident.category)}</h3>
                             <p className="text-sm text-slate-700">{signalSummary(incident)}</p>
                             <IncidentConditions incident={incident} />
@@ -143,7 +140,7 @@ export default function ResponderPage() {
                         {updates.length ? updates.map(incident => {
                             const assigned = dispatchedTeams(incident.acknowledged_by ? [incident.acknowledged_by] : incident.assigned_assets);
                             const title = incidentTitle(incident.id, incident.category);
-                            const update = isBroadcast(incident) ? incident.command_intent || signalSummary(incident) : incident.auth_status === "APPROVED"
+                            const update = incident.auth_status === "APPROVED"
                                 ? `Dispatch approved for ${title}` : assigned.length ? `${assigned.join(", ")} assigned to ${title}` : `New assignment: ${title}`;
                             return (
                                 <div key={incident.id} className="flex gap-3 py-3.5">

@@ -1,4 +1,5 @@
-import type { VoiceReply } from "./voice-command";
+import { humanize } from "./humanize";
+import type { CommandActivity, VoiceReply } from "./voice-command";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { type Incident, type MissionReport, type AgentAuditLog } from "./types";
@@ -48,7 +49,9 @@ interface SimulationState {
 
     // Voice Processing State
     voiceReply: VoiceReply | null;
-    setVoiceReply: (reply: VoiceReply) => void;
+    setVoiceReply: (reply: VoiceReply, source: CommandActivity["source"]) => void;
+    dismissVoiceReply: () => void;
+    commandActivity: CommandActivity[];
     isVoiceProcessing: boolean;
     setIsVoiceProcessing: (isProcessing: boolean) => void;
 
@@ -85,6 +88,7 @@ const initialState = {
     activeAgent: null,
     activeModel: null,
     voiceReply: null,
+    commandActivity: [] as CommandActivity[],
     isVoiceProcessing: false,
     activeAbortController: null,
     spotlightId: null,
@@ -132,7 +136,7 @@ export const useSimulationStore = create<SimulationState>()(
                     logs: [...state.logs, `[${state.time}s] New Signal: ${record.id}`],
                 }));
                 writeDemo({ action: "insert", incident: record }, () => {
-                    get().showNotification("Could not add the signal to Supabase.", "error");
+                    get().showNotification("Could not save the report. Try again shortly.", "error");
                 });
             },
 
@@ -147,7 +151,7 @@ export const useSimulationStore = create<SimulationState>()(
                 }));
                 if (storageId) {
                     writeDemo({ action: "update", id: storageId, updates }, () => {
-                        get().showNotification("Could not sync the signal update.", "error");
+                        get().showNotification("Could not save the update. Check your connection and try again.", "error");
                     });
                 }
             },
@@ -159,7 +163,7 @@ export const useSimulationStore = create<SimulationState>()(
                 const storageId = get().incidents.find(incident => incident.id === incidentId)?.storage_id;
                 if (storageId) {
                     writeDemo({ action: "log", id: storageId, log }, () => {
-                        get().showNotification("Could not sync the agent log.", "error");
+                        get().showNotification("Could not save the latest review update.", "error");
                     });
                 }
             },
@@ -185,7 +189,14 @@ export const useSimulationStore = create<SimulationState>()(
 
             setActiveAgent: (activeAgent) => set({ activeAgent }),
             setActiveModel: (activeModel) => set({ activeModel }),
-            setVoiceReply: (voiceReply) => set({ voiceReply }),
+            setVoiceReply: (voiceReply, source) => set(state => ({
+                voiceReply,
+                commandActivity: [{
+                    id: crypto.randomUUID(), timestamp: new Date().toISOString(), source,
+                    label: humanize(voiceReply.action, "Command received"),
+                }, ...state.commandActivity].slice(0, 8),
+            })),
+            dismissVoiceReply: () => set({ voiceReply: null }),
             setIsVoiceProcessing: (isVoiceProcessing) => set({ isVoiceProcessing }),
 
             activeAbortController: null,

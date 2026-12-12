@@ -2,7 +2,7 @@
 
 import { Activity, CirclePlay, FileText, MapPin, Radio, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { CommanderControls } from "./CommanderControls";
+import { approximateLocation, humanize, isActiveAlert, quickEstimate, waitingApproval } from "@/lib/humanize";
 import { useSimulationStore } from "@/lib/store";
 import { dispatchedTeams, hasMapLocation, incidentTitle, priorityLabels, signalSummary, timeLabel, verificationLabel, words } from "@/lib/incident-display";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,7 @@ function isReviewing(incident: Incident) {
 }
 
 export function SignalFeed() {
-    const incidents = useSimulationStore(state => state.incidents);
+    const incidents = useSimulationStore(state => state.incidents).filter(isActiveAlert);
     const playing = useSimulationStore(state => state.isPlaying);
     const focus = useSimulationStore(state => state.setFocusedIncidentId);
     const focused = useSimulationStore(state => state.focusedIncidentId);
@@ -47,41 +47,40 @@ export function SignalFeed() {
         const isSOS = incident.id.startsWith("SOS-");
         const verification = verificationLabel(incident.verification_status);
         const hasMedia = canPlayMedia(incident);
-        const openSource = hasMedia || !!incident.raw_input.trim();
-        const location = incident.extracted_address || incident.location.address;
+        const originalReport = incident.original_report || incident.raw_input;
+        const showOriginal = !hasMedia && !!originalReport.trim() && !/^(?:data:|\/SeedData\/)/i.test(originalReport);
+        const location = humanize(incident.extracted_address || incident.location.address);
         const teams = dispatchedTeams(incident.assigned_assets);
         return (
             <article key={incident.id} className={cn("panel space-y-2 p-3", compact && "p-2.5", isReviewing(incident) && "border-blue-200", incident.id === focused && "border-brand ring-1 ring-brand")}>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {priority && <span className={cn("pill", priority.tone)}>{priority.label}</span>}
-                    {incident.auth_status === "PENDING" ? <span className="pill bg-amber-50 text-amber-900">Approval needed</span> :
+                    {incident.auth_status === "PENDING" ? <span className="pill bg-amber-50 text-amber-900">{waitingApproval}</span> :
                         incident.status === "ANALYZING" ? <span className="pill bg-blue-50 text-blue-800">AI reviewing</span> :
                         incident.status === "PENDING" ? <span className="pill bg-slate-100 text-slate-700">In queue</span> :
-                        <span className={cn("pill", verification.tone)}>{verification.label}</span>}
-                    {incident.analysis_mode === "RATE_LIMITED_FALLBACK" && <span className="pill bg-amber-50 text-amber-900">Rate-limited fallback</span>}
+                        <span title={verification.description} className={cn("pill", verification.tone)}>{verification.label}</span>}
+                    {incident.analysis_mode === "RATE_LIMITED_FALLBACK" && <span className="pill bg-amber-50 text-amber-900">{quickEstimate}</span>}
                     <time dateTime={incident.timestamp} className="ml-auto text-xs text-slate-500 tabular-nums">{timeLabel(incident.timestamp)}</time>
                 </div>
                 <h3 className="text-sm leading-snug font-extrabold text-slate-900">{title}</h3>
                 {isSOS && <p className="text-xs font-medium text-slate-600">{incident.id}</p>}
-                {(!compact || isSOS) && <p className="line-clamp-2 text-[13px] leading-relaxed text-slate-600">{signalSummary(incident)}</p>}
+                {(!compact || isSOS) && incident.analysis_mode !== "RATE_LIMITED_FALLBACK" && <p className="line-clamp-2 text-[13px] leading-relaxed text-slate-600">{signalSummary(incident)}</p>}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-outline pt-2.5">
-                    {hasMapLocation(incident) && !incident.manual_trace_required && (
-                        <button type="button" aria-pressed={incident.id === focused} className="ui-link inline-flex items-center gap-1.5" onClick={() => {
+                    <button type="button" aria-pressed={incident.id === focused} className="ui-link inline-flex items-center gap-1.5" onClick={() => {
                             focus(incident.id);
                             if (!window.matchMedia("(min-width: 64rem)").matches) {
                                 document.getElementById("incident-map")?.scrollIntoView({ block: "nearest" });
                             }
                         }}>
-                            <MapPin className="size-3.5" /> Show on Map
+                            <MapPin className="size-3.5" /> {hasMapLocation(incident) && !incident.manual_trace_required ? "Show on Map" : "Select report"}
                         </button>
-                    )}
-                    {openSource && (
+                    {hasMedia && (
                         <button type="button" className="ui-link inline-flex items-center gap-1.5" onClick={() => {
                             setSource(incident);
                             dialog.current?.showModal();
                         }}>
                             {hasMedia && incident.type !== "IMAGE" ? <CirclePlay className="size-3.5" /> : <FileText className="size-3.5" />}
-                            {hasMedia ? incident.type === "IMAGE" ? "View Image" : "Play Clip" : "Read Report"}
+                            {incident.type === "IMAGE" ? "View Image" : "Play Clip"}
                         </button>
                     )}
                 </div>
@@ -89,14 +88,12 @@ export function SignalFeed() {
                     <summary className="text-xs font-bold text-slate-600 hover:text-brand">View incident details</summary>
                     <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-slate-600">
                         {location && <p><strong>Location</strong> {location}</p>}
-                        {incident.manual_trace_required && <p className="text-amber-900">Location needs a manual check.</p>}
-                        {incident.conflicting_location && <p>Possible alternate location: {incident.conflicting_location.address}</p>}
+                        {incident.manual_trace_required && <p className="text-amber-900">{approximateLocation}</p>}
+                        {incident.conflicting_location && <p>Possible alternate location: {humanize(incident.conflicting_location.address, approximateLocation)}</p>}
                         {incident.people_safety && <p>{words(incident.people_safety)}</p>}
                         {teams.length > 0 && <p><strong>Teams</strong> {teams.join(", ")}</p>}
                         {incident.auth_status === "DENIED" && <p>Dispatch declined.</p>}
-                        {incident.grounding_queries?.length ? <p><strong>Searches</strong> {incident.grounding_queries.join("; ")}</p> : null}
-                        {incident.reasoning_trace && <p className="whitespace-pre-line">{incident.reasoning_trace}</p>}
-                        <CommanderControls incidentContext={incident} />
+                        {showOriginal && <div><p className="font-semibold">Original report</p><p dir="auto" className="whitespace-pre-wrap wrap-anywhere">{originalReport}</p></div>}
                     </div>
                 </details>
             </article>

@@ -5,6 +5,7 @@ import { FileText, Play, Square, Timer } from "lucide-react";
 import { useRef, useState } from "react";
 import { SosQrButton } from "./SosQrButton";
 import { BrandMark } from "./BrandMark";
+import { humanize, isCommandRecord } from "@/lib/humanize";
 import { MissionReportModal } from "./MissionReportModal";
 import { OperatorControls } from "./OperatorControls";
 import { useSimulationStore } from "@/lib/store";
@@ -17,7 +18,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
     const time = useSimulationStore(state => state.time);
     const playing = useSimulationStore(state => state.isPlaying);
     const complete = useSimulationStore(state => state.isMissionComplete);
-    const canReport = useSimulationStore(state => state.incidents.some(incident => incident.status === "TRIAGED" || incident.status === "RESOLVED"));
+    const canReport = useSimulationStore(state => state.incidents.some(incident => !isCommandRecord(incident) && (incident.status === "TRIAGED" || incident.status === "RESOLVED")));
     const generating = useSimulationStore(state => state.isGeneratingReport);
     const dispatching = useSimulationStore(state => state.pendingDispatchCount > 0);
     const reportSnapshot = useRef<Incident[] | null>(null);
@@ -28,7 +29,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
         const state = useSimulationStore.getState();
         if (state.isPlaying) {
             for (const incident of state.incidents) {
-                if (incident.status === "ANALYZING") state.updateIncident(incident.id, { status: "PENDING" });
+                if (!isCommandRecord(incident) && incident.status === "ANALYZING") state.updateIncident(incident.id, { status: "PENDING" });
             }
         }
         if (!state.isPlaying) state.setReport(null);
@@ -61,7 +62,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
             await settleDemoWrites();
             const revision = demoRevision();
             const current = useSimulationStore.getState();
-            const report = await requestOperation<MissionReport>("report", { incidents: current.incidents, logs: current.logs });
+            const report = await requestOperation<MissionReport>("report", { incidents: current.incidents.filter(item => !isCommandRecord(item)) });
             // A reset clears the in-progress flag and removes the report's incident rows.
             const latest = useSimulationStore.getState();
             if (!latest.isGeneratingReport || (!latest.incidents.length && revision !== demoRevision())) return;
@@ -116,7 +117,7 @@ export function WorkspaceHeader({ current }: { current: "command" | "responder" 
                 <div role="status" className={cn("panel fixed right-4 bottom-4 z-40 max-w-[calc(100%-2rem)] px-4 py-3 text-sm font-semibold", current === "command" && "lg:bottom-20", {
                     "text-red-700": notification.type === "error",
                     "text-teal-800": notification.type !== "error",
-                })}>{notification.message}</div>
+                })}>{humanize(notification.message, "Please try again.")}</div>
             )}
             {current === "command" && <MissionReportModal />}
         </>

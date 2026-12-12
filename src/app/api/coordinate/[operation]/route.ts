@@ -17,10 +17,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     if (!body) return Response.json({ error: "Invalid operation data." }, { status: 400 });
     try {
         if (operation === "report") {
-            if (!Array.isArray(body.incidents) || !Array.isArray(body.logs)) {
+            if (!Array.isArray(body.incidents)) {
                 return Response.json({ error: "Invalid report data." }, { status: 400 });
             }
-            return Response.json(await generateMissionReport(body.incidents, body.logs));
+            return Response.json(await generateMissionReport(body.incidents));
         }
         let incident: Incident | undefined = body.incident;
         if (typeof incident?.id !== "string" || typeof incident.raw_input !== "string" || !incident.location) {

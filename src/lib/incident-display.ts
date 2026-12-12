@@ -1,4 +1,5 @@
 import type { Incident, Priority } from "./types";
+import { humanize, quickEstimate } from "./humanize";
 
 const seedTitles: Record<string, string> = {
     "EVT-AUDIO-001": "Emergency call in New York City",
@@ -25,13 +26,13 @@ export const teamLabels = { AIR: "Air Rescue", MARINE: "Water Rescue", GROUND: "
 export type Team = keyof typeof teamLabels;
 
 export function words(value: string) {
-    return value.replace(/_/g, " ").replace(/\b[A-Z]{4,}\b/g, word => word[0] + word.slice(1).toLowerCase()).trim();
+    return humanize(value);
 }
 
 export function incidentTitle(id: string, category?: string) {
     return seedTitles[id] ?? (category && !/^(UNKNOWN|UNCATEGORIZED)$/i.test(category)
-        ? words(category)
-        : id.startsWith("CMD-") ? "Voice command" : "Emergency report");
+        ? humanize(category, "Emergency report")
+        : "Emergency report");
 }
 
 export function teamLabel(value?: string) {
@@ -54,7 +55,7 @@ export function dispatchedTeams(assets?: string[]) {
 export function verificationLabel(value?: Incident["verification_status"]) {
     if (value === "VERIFIED") return { label: "Verified", tone: "bg-emerald-50 text-emerald-800" };
     if (value === "HISTORICAL") return { label: "Historical", tone: "bg-slate-100 text-slate-700" };
-    return { label: "Needs Check", tone: "bg-amber-50 text-amber-900" };
+    return { label: "Needs review", tone: "bg-amber-50 text-amber-900", description: "The location or details still need independent confirmation." };
 }
 
 export function timeLabel(timestamp: string) {
@@ -76,9 +77,10 @@ export function incidentMapsUrl(incident: Incident) {
 }
 
 export function signalSummary(incident: Incident) {
-    const input = incident.raw_input.trim();
-    if (incident.command_intent) return incident.command_intent;
-    if (incident.display_reasoning?.[0]) return incident.display_reasoning[0];
-    if (input && !/^(?:\/|https?:|data:|Voice or media input$)/i.test(input)) return input;
-    return incident.extracted_address || incident.location.address || "Location is being reviewed.";
+    if (incident.analysis_mode === "RATE_LIMITED_FALLBACK") return quickEstimate;
+    const input = [incident.english_report, ...(incident.display_reasoning ?? []), incident.mission_context, incident.raw_input]
+        .filter(value => value && !/^(?:\/|https?:|data:|Voice or media input$)/i.test(value.trim()))
+        .map(value => humanize(value))
+        .find(Boolean);
+    return input || humanize(incident.extracted_address || incident.location.address, "Open the report to see what was shared.");
 }
