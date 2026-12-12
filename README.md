@@ -6,7 +6,12 @@
 [![Try Public SOS](https://img.shields.io/badge/Try-Public_SOS-DC2626?style=for-the-badge)](https://guardian-one.onrender.com/sos)
 [![Gemini API](https://img.shields.io/badge/Gemini_API-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/gemini-api)
 [![Google Maps Platform](https://img.shields.io/badge/Google_Maps_Platform-34A853?style=for-the-badge&logo=googlemaps&logoColor=white)](https://mapsplatform.google.com/)
+[![Google Weather API](https://img.shields.io/badge/Google_Weather_API-0284C7?style=for-the-badge&logo=googlemaps&logoColor=white)](https://developers.google.com/maps/documentation/weather/overview)
+[![Google Air Quality API](https://img.shields.io/badge/Google_Air_Quality_API-0D9488?style=for-the-badge&logo=googlemaps&logoColor=white)](https://developers.google.com/maps/documentation/air-quality/overview)
+[![Google AI Studio](https://img.shields.io/badge/Google_AI_Studio-1A73E8?style=for-the-badge&logo=google&logoColor=white)](https://aistudio.google.com/)
+[![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)](https://console.cloud.google.com/)
 [![Google Stitch](https://img.shields.io/badge/Designed_with-Google_Stitch-8E5CFF?style=for-the-badge&logo=google&logoColor=white)](https://stitch.google.com/projects/7772660118243616914)
+[![Google Fonts](https://img.shields.io/badge/Google_Fonts-EA4335?style=for-the-badge&logo=googlefonts&logoColor=white)](https://fonts.google.com/)
 
 **What happens between someone asking for help and a responder getting the right assignment?**
 
@@ -25,6 +30,53 @@ GUARDIAN ONE is a hackathon prototype that connects a citizen’s SOS, an operat
 5. **Review what happened.** Open **View Report** for the incident log, urgent alerts, dispatched teams, and recorded outlooks. The report has a print-friendly layout for saving to PDF.
 
 The SOS form is public. Command Center and Field Responders require an invited operator account. Please use fictional reports during the demo and contact local emergency services directly for real emergencies.
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients["Operator, Responder & Citizen Views"]
+        CC["Command Center (/)<br/>Orbital Intro · 3D Globe · Tactical HUD"]
+        FR["Field Responders (/responder)<br/>Air · Water · Ground"]
+        SOS["Live SOS & Tracker (/sos)<br/>Multilingual Form · Live Status"]
+    end
+
+    subgraph App["Next.js Server & Agent Pipeline"]
+        API["Route Handlers<br/>Stream · Override · Dispatch · Voice · SOS · Report"]
+        Agents["Coordinator · Triage · Surveillance · Logistics · Reporter"]
+        Env["Field Conditions + 15-Min Outlook"]
+    end
+
+    subgraph Google["Google AI & Maps Platform"]
+        Gemini["Gemini API (@google/genai)<br/>Multimodal · Search & Maps Grounding"]
+        Maps["Maps JavaScript API<br/>Photorealistic 3D + 2D Map"]
+        Weather["Google Weather &<br/>Air Quality APIs"]
+    end
+
+    subgraph Store["State, Sync & Resilience"]
+        DB["Supabase Postgres + Auth<br/>incidents · agent_logs · dispatches"]
+        RT["Supabase Realtime"]
+        Fallback["2D Map / Sector Board<br/>& Open-Meteo Fallback"]
+    end
+
+    CC --> API
+    FR --> API
+    SOS --> API
+    CC --> Maps
+    CC -. Fallback .-> Fallback
+
+    API --> Agents
+    API --> Env
+    API --> DB
+    Agents --> Gemini
+    Env --> Weather
+    Env -. Fallback .-> Fallback
+
+    DB --> RT
+    RT --> CC
+    RT --> FR
+    SOS -. Token Status .-> API
+```
 
 ## 🔍 Where Google powers the experience
 
@@ -57,3 +109,17 @@ The SOS form is public. Command Center and Field Responders require an invited o
 ## 🧱 Tech stack
 
 **Next.js, TypeScript, and Tailwind CSS** for the web app · **Gemini and Google Maps Platform** for analysis and mapping · **Supabase** for invite-only sign-in, PostgreSQL, and live updates · **Render** for hosting.
+
+### Google technologies used
+
+[![Gemini API](https://img.shields.io/badge/Gemini_API-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/gemini-api)
+[![Google Search Grounding](https://img.shields.io/badge/Google_Search_Grounding-2563EB?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/gemini-api/docs/google-search)
+[![Maps JavaScript API](https://img.shields.io/badge/Maps_JavaScript_API-34A853?style=for-the-badge&logo=googlemaps&logoColor=white)](https://developers.google.com/maps/documentation/javascript)
+[![Photorealistic 3D Maps](https://img.shields.io/badge/Photorealistic_3D_Maps-16A34A?style=for-the-badge&logo=googlemaps&logoColor=white)](https://developers.google.com/maps/documentation/javascript/3d/overview)
+[![Grounding with Google Maps](https://img.shields.io/badge/Grounding_with_Google_Maps-15803D?style=for-the-badge&logo=googlemaps&logoColor=white)](https://ai.google.dev/gemini-api/docs/generate-content/maps-grounding)
+[![Google Weather API](https://img.shields.io/badge/Google_Weather_API-0284C7?style=for-the-badge&logo=googlemaps&logoColor=white)](https://developers.google.com/maps/documentation/weather/overview)
+[![Google Air Quality API](https://img.shields.io/badge/Google_Air_Quality_API-0D9488?style=for-the-badge&logo=googlemaps&logoColor=white)](https://developers.google.com/maps/documentation/air-quality/overview)
+[![Google AI Studio](https://img.shields.io/badge/Google_AI_Studio-1A73E8?style=for-the-badge&logo=google&logoColor=white)](https://aistudio.google.com/)
+[![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)](https://console.cloud.google.com/)
+[![Google Stitch](https://img.shields.io/badge/Designed_with-Google_Stitch-8E5CFF?style=for-the-badge&logo=google&logoColor=white)](https://stitch.google.com/projects/7772660118243616914)
+[![Google Fonts](https://img.shields.io/badge/Google_Fonts-EA4335?style=for-the-badge&logo=googlefonts&logoColor=white)](https://fonts.google.com/)
